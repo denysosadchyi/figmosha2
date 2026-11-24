@@ -30,7 +30,7 @@ import bridge  # noqa: E402
 import chat    # noqa: E402
 
 FAKE = Path(__file__).resolve().parent / "fake_claude.py"
-PLUGIN = {"Origin": "null"}            # what the plugin UI iframe sends
+PLUGIN = {"Origin": "null"}            # what the plugin UI iframe sends (WebSocket only)
 EVIL = {"Origin": "https://evil.example"}
 PNG = base64.b64encode(
     bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -80,10 +80,13 @@ def stdin_msgs(tmp_path):
 async def bridge_client():
     """The real bridge app on a test server. Closing it must stop every session."""
     c = TestClient(TestServer(bridge.build_app()))
+    c.open_tabs = []            # plugin windows send() opened for its file, closed with the client
     await c.start_server()
     try:
         yield c
     finally:
+        for t in c.open_tabs:
+            await t.__aexit__(None, None, None)
         await c.close()
 
 
@@ -97,17 +100,22 @@ class Tab:
         self._task = None
 
     async def __aenter__(self):
+        before = set(bridge.PLUGINS)
         self.ws = await self.client.ws_connect("/plugin", headers=PLUGIN)
         await self.ws.send_str(json.dumps({"type": "hello", "version": "test", "fileKey": None,
                                            "name": self.name, "docSig": self.doc}))
         self._task = asyncio.create_task(self._pump())
         await asyncio.sleep(0.1)
+        self._ids = set(bridge.PLUGINS) - before
         return self
 
     async def __aexit__(self, *exc):
         self._task.cancel()
         if not self.ws.closed:
             await self.ws.close()
+        # The close handshake ends on the client first: wait until the bridge
+        # has dropped this window too, so the next step sees the file closed.
+        await until(lambda: not (self._ids & set(bridge.PLUGINS)), timeout=2.0, what="tab gone")
 
     async def _pump(self):
         async for msg in self.ws:
@@ -139,13 +147,27 @@ def release(tmp_path):
     (tmp_path / "release").touch()
 
 
+def plugin_open(doc):
+    """A live plugin window on this file said hello to the bridge."""
+    return any(i.get("docSig") == doc and not i["ws"].closed for i in bridge.PLUGINS.values())
+
+
+async def open_file(c, doc):
+    """The designer has this file open in Figma: /chat/send takes messages for open files only."""
+    if chat.valid_doc(doc) and not plugin_open(doc):
+        t = Tab(c, doc)
+        await t.__aenter__()
+        c.open_tabs.append(t)
+
+
 async def send(c, doc, text="", **extra):
-    r = await c.post("/chat/send", json={"doc": doc, "text": text, **extra}, headers=PLUGIN)
+    await open_file(c, doc)
+    r = await c.post("/chat/send", json={"doc": doc, "text": text, **extra})
     return r.status, await r.json()
 
 
 async def history(c, doc):
-    r = await c.get("/chat", params={"doc": doc}, headers=PLUGIN)
+    r = await c.get("/chat", params={"doc": doc})
     assert r.status == 200
     return await r.json()
 
@@ -170,11 +192,229 @@ def test_chat_routes_refuse_web_pages():
     run(go())
 
 
-def test_chat_routes_accept_the_plugin_and_local_clients():
+def test_chat_routes_accept_local_clients():
     async def go():
         async with bridge_client() as c:
-            assert (await c.get("/chat", params={"doc": "dA"}, headers=PLUGIN)).status == 200
             assert (await c.get("/chat", params={"doc": "dA"})).status == 200
+    run(go())
+
+
+# ─── issue #2: who may drive the chat ─────────────────────────────────────
+# The plugin talks chat over the /plugin WebSocket only. Over HTTP it only
+# loads photos with <img>, which sends no Origin. So an HTTP chat route refuses
+# Origin: null like any other Origin, and a CLI or curl (no Origin) passes.
+# /chat/send starts an agent only for a file that is open in Figma now.
+
+def _saved_photo():
+    """A photo already in the uploads folder: its /chat/uploads/<name> path."""
+    name = "b" * 32 + ".png"
+    chat._uploads().mkdir(parents=True, exist_ok=True)
+    (chat._uploads() / name).write_bytes(base64.b64decode(PNG))
+    return f"/chat/uploads/{name}"
+
+
+CHAT_ROUTES = [
+    ("get", "/chat", {"params": {"doc": "dA"}}),
+    ("get", "/chat/settings", {}),
+    ("post", "/chat/settings", {"json": {}}),
+    ("post", "/chat/recheck", {"json": {}}),
+    ("post", "/chat/send", {"json": {"doc": "dA", "text": "say hi"}}),
+    ("post", "/chat/stop", {"json": {"doc": "dA"}}),
+    ("get", "PHOTO", {}),
+]
+ROUTE_IDS = [f"{m} {p}" for m, p, _ in CHAT_ROUTES]
+
+
+def _spy_agents(monkeypatch):
+    """Record every agent process chat starts (async or sync). The real ones still run."""
+    spawned = []
+    real_exec = chat.asyncio.create_subprocess_exec
+    real_run = subprocess.run
+
+    async def spy_exec(*argv, **kw):
+        spawned.append(list(argv))
+        return await real_exec(*argv, **kw)
+
+    def spy_run(argv, *a, **kw):
+        spawned.append(list(argv))
+        return real_run(argv, *a, **kw)
+    monkeypatch.setattr(chat.asyncio, "create_subprocess_exec", spy_exec)
+    monkeypatch.setattr(subprocess, "run", spy_run)
+    return spawned
+
+
+async def _call(c, method, path, kw, headers=None):
+    if path == "PHOTO":
+        path = _saved_photo()
+    return await getattr(c, method)(path, headers=headers or {}, **kw)
+
+
+@pytest.mark.parametrize("method,path,kw", CHAT_ROUTES, ids=ROUTE_IDS)
+def test_chat_http_routes_refuse_origin_null(chat_env, monkeypatch, method, path, kw):
+    rechecks = []
+    monkeypatch.setattr(chat, "recheck", lambda: rechecks.append(1) or chat.settings_state())
+
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA"):          # the file is open: only the Origin decides
+                spawned = _spy_agents(monkeypatch)
+                r = await _call(c, method, path, kw, headers=PLUGIN)
+                assert r.status == 403
+                await asyncio.sleep(0.05)
+                assert spawned == [] and rechecks == []
+            assert (await history(c, "dA"))["messages"] == []     # nothing was stored
+        assert starts(chat_env) == []
+    run(go())
+
+
+@pytest.mark.parametrize("method,path,kw", CHAT_ROUTES, ids=ROUTE_IDS)
+def test_chat_http_routes_allow_no_origin(chat_env, method, path, kw):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA"):
+                r = await _call(c, method, path, kw)
+                assert r.status == 200, await r.text()
+                if path == "/chat/send":
+                    await idle_with(c, "dA", 1)
+    run(go())
+
+
+def test_photo_loads_like_an_img_tag_with_no_origin(chat_env):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA"):
+                status, _ = await send(c, "dA", "say бачу", images=[f"data:image/png;base64,{PNG}"])
+                assert status == 200
+                url = (await idle_with(c, "dA", 1))["messages"][0]["images"][0]
+            # an <img src> load: a GET with no Origin, even after the window closed
+            r = await c.get(url, headers={"Accept": "image/*"})
+            assert r.status == 200 and await r.read() == base64.b64decode(PNG)
+    run(go())
+
+
+def test_plugin_websocket_with_origin_null_still_connects():
+    async def go():
+        async with bridge_client() as c:
+            ws = await c.ws_connect("/plugin", headers=PLUGIN)
+            await ws.send_str(json.dumps({"type": "hello", "version": "test", "fileKey": None,
+                                          "name": "Banner", "docSig": "dA"}))
+            await until(lambda: plugin_open("dA"), what="the plugin said hello")
+            assert (await (await c.get("/status")).json())["plugin_connected"] is True
+            await ws.close()
+    run(go())
+
+
+async def _no_window(c):
+    pass
+
+
+async def _window_on_other_file(c):
+    await open_file(c, "dB")
+
+
+async def _window_without_file_id(c):
+    t = Tab(c, None)                    # an old plugin: hello with no docSig
+    await t.__aenter__()
+    c.open_tabs.append(t)
+
+
+async def _window_that_closed(c):
+    async with Tab(c, "dA"):
+        pass
+    await until(lambda: not plugin_open("dA"), what="the window is gone")
+
+
+@pytest.mark.parametrize("setup", [_no_window, _window_on_other_file, _window_without_file_id,
+                                   _window_that_closed])
+def test_http_send_for_a_file_with_no_open_plugin_is_409_and_starts_nothing(chat_env, monkeypatch, setup):
+    async def go():
+        async with bridge_client() as c:
+            await setup(c)
+            spawned = _spy_agents(monkeypatch)
+            r = await c.post("/chat/send", json={"doc": "dA", "text": "say hi"})
+            assert r.status == 409
+            assert await r.json() == {"ok": False, "error": "no plugin is connected for this file"}
+            await asyncio.sleep(0.05)
+            assert spawned == []
+            assert (await history(c, "dA"))["messages"] == []     # the message is not stored
+        assert starts(chat_env) == []
+    run(go())
+
+
+def test_http_send_for_an_open_file_is_accepted(chat_env):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA"):
+                r = await c.post("/chat/send", json={"doc": "dA", "text": "say Привіт"})
+                assert r.status == 200 and (await r.json())["ok"] is True
+                h = await idle_with(c, "dA", 1)
+                assert h["messages"][-1]["text"] == "Привіт"
+        assert len(starts(chat_env)) == 1
+    run(go())
+
+
+def test_chat_send_over_the_plugin_socket_still_runs_the_agent(chat_env):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA") as t:
+                await t.ws.send_str(json.dumps({"type": "chat-send", "text": "say з вікна"}))
+                h = await idle_with(c, "dA", 1)
+                assert h["messages"][-1]["text"] == "з вікна"
+                assert "refused" not in t.kinds()
+        assert len(starts(chat_env)) == 1
+    run(go())
+
+
+def test_a_plugin_window_cannot_send_into_another_files_chat(chat_env):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA") as a, Tab(c, "dB"):
+                await a.ws.send_str(json.dumps({"type": "chat-send", "doc": "dB", "text": "say моє"}))
+                h = await idle_with(c, "dA", 1)
+                assert h["messages"][-1]["text"] == "моє"
+                assert (await history(c, "dB"))["messages"] == []
+        assert len(starts(chat_env)) == 1
+    run(go())
+
+
+@pytest.mark.parametrize("origin", ["NULL", "Null", "", "null, null", "file://"])
+def test_http_send_refuses_every_spelling_of_origin(chat_env, origin):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA"):
+                r = await c.post("/chat/send", json={"doc": "dA", "text": "say hi"},
+                                 headers={"Origin": origin})
+                assert r.status == 403
+            assert (await history(c, "dA"))["messages"] == []
+        assert starts(chat_env) == []
+    run(go())
+
+
+@pytest.mark.parametrize("doc", ["da", "DA", "dA2", "d"])
+def test_http_send_needs_the_exact_doc_of_an_open_file(chat_env, doc):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA"):
+                r = await c.post("/chat/send", json={"doc": doc, "text": "say hi"})
+                assert r.status == 409
+                assert (await history(c, doc))["messages"] == []
+        assert starts(chat_env) == []
+    run(go())
+
+
+def test_http_recheck_with_no_open_plugin_is_409_and_runs_no_agent(chat_env, monkeypatch):
+    rechecks = []
+    monkeypatch.setattr(chat, "recheck", lambda: rechecks.append(1) or chat.settings_state())
+
+    async def go():
+        async with bridge_client() as c:
+            spawned = _spy_agents(monkeypatch)
+            r = await c.post("/chat/recheck", json={})
+            assert r.status == 409 and (await r.json())["ok"] is False
+            assert rechecks == [] and spawned == []
+            async with Tab(c, "dA"):
+                r = await c.post("/chat/recheck", json={})
+                assert r.status == 200 and rechecks == [1]
     run(go())
 
 
@@ -191,9 +431,9 @@ def test_bad_doc_is_rejected(doc):
     async def go():
         async with bridge_client() as c:
             body = {"text": "hi"} if doc is None else {"doc": doc, "text": "hi"}
-            r = await c.post("/chat/send", json=body, headers=PLUGIN)
+            r = await c.post("/chat/send", json=body)
             assert r.status == 400
-            r = await c.get("/chat", params={} if doc is None else {"doc": doc}, headers=PLUGIN)
+            r = await c.get("/chat", params={} if doc is None else {"doc": doc})
             assert r.status == 400
     run(go())
 
@@ -523,7 +763,7 @@ def test_pasted_image_is_saved_shown_and_sent_to_claude(chat_env):
             assert len(me["images"]) == 1
             url = me["images"][0]
             assert url.startswith("/chat/uploads/")
-            r = await c.get(url, headers=PLUGIN)
+            r = await c.get(url)
             assert r.status == 200 and await r.read() == base64.b64decode(PNG)
         sent = [m for m in stdin_msgs(chat_env) if m["type"] == "user"][0]
         blocks = sent["message"]["content"]
@@ -559,7 +799,7 @@ def test_uploads_cannot_escape_their_folder():
     async def go():
         async with bridge_client() as c:
             for p in ("/chat/uploads/..%2f..%2fbridge.py", "/chat/uploads/../bridge.py"):
-                r = await c.get(p, headers=PLUGIN)
+                r = await c.get(p)
                 assert r.status in (400, 403, 404)
     run(go())
 
@@ -586,7 +826,7 @@ def test_stop_interrupts_the_turn_without_a_chat_line(chat_env):
                 await send(c, "dA", "slow")
                 await until(lambda: any(e["kind"] == "message" and e["message"]["text"] == "starting"
                                         for e in t.events), what="starting")
-                r = await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+                r = await c.post("/chat/stop", json={"doc": "dA"})
                 assert r.status == 200
                 h = await idle_with(c, "dA", 1)
                 assert [m["text"] for m in h["messages"]] == ["slow", "starting"]   # no line for Stop
@@ -607,7 +847,7 @@ def test_stop_kills_a_session_that_ignores_the_interrupt(chat_env):
             await until(lambda: any(m.get("message", {}).get("content") == "hang"
                                     for m in stdin_msgs(chat_env)), what="hang reached claude")
             t0 = time.monotonic()
-            await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+            await c.post("/chat/stop", json={"doc": "dA"})
             await until(lambda: not chat.SESSIONS["dA"].busy, timeout=chat.STOP_GRACE + 4)
             assert time.monotonic() - t0 < chat.STOP_GRACE + 4
             await send(c, "dA", "say back")
@@ -622,7 +862,7 @@ def test_stop_kills_a_session_that_ignores_the_interrupt(chat_env):
 def test_stop_when_idle_is_harmless():
     async def go():
         async with bridge_client() as c:
-            r = await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+            r = await c.post("/chat/stop", json={"doc": "dA"})
             assert r.status == 200
             assert (await history(c, "dA"))["messages"] == []
     run(go())
@@ -675,7 +915,7 @@ def test_status_shows_chat_busy_per_file():
                 st = await (await c.get("/status")).json()
                 f = next(x for x in st["files"] if x["doc"] == "dA")
                 assert f["chat"] == {"busy": True}
-                await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+                await c.post("/chat/stop", json={"doc": "dA"})
     run(go())
 
 
@@ -1764,7 +2004,7 @@ def test_stop_drops_the_queued_messages_too(chat_env):
             await until(lambda: chat.SESSIONS["dA"].sent, what="slow reached claude")
             await send(c, "dA", "say в черзі")
             assert chat.SESSIONS["dA"].inbox.qsize() == 1
-            await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+            await c.post("/chat/stop", json={"doc": "dA"})
             await until(lambda: not chat.SESSIONS["dA"].busy, what="idle after stop")
             await send(c, "dA", "say далі")                    # the queue is in order: a dropped
             h = await idle_with(c, "dA", 2)                    # message would go before this one
@@ -1935,7 +2175,7 @@ def test_jpeg_with_line_breaks_is_saved_as_jpg(chat_env):
             h = await idle_with(c, "dA", 1)
             url = h["messages"][0]["images"][0]
             assert url.endswith(".jpg")
-            r = await c.get(url, headers=PLUGIN)
+            r = await c.get(url)
             assert r.status == 200 and await r.read() == base64.b64decode(PNG)
         img = [b for b in user_contents(chat_env)[-1] if b["type"] == "image"][0]
         assert img["source"] == {"type": "base64", "media_type": "image/jpeg", "data": PNG}
@@ -1962,12 +2202,12 @@ def test_photos_over_the_limit_and_bad_padding_are_dropped_with_a_count(chat_env
 def test_http_edges_of_send_stop_and_uploads():
     async def go():
         async with bridge_client() as c:
-            r = await c.post("/chat/send", data=b"not json", headers={**PLUGIN, "Content-Type": "application/json"})
+            r = await c.post("/chat/send", data=b"not json", headers={"Content-Type": "application/json"})
             assert r.status == 400 and (await r.json())["ok"] is False
-            r = await c.post("/chat/stop", json={"doc": "../x"}, headers=PLUGIN)
+            r = await c.post("/chat/stop", json={"doc": "../x"})
             assert r.status == 400
-            r = await c.get("/chat/uploads/" + "a" * 32 + ".png", headers=PLUGIN)
+            r = await c.get("/chat/uploads/" + "a" * 32 + ".png")
             assert r.status == 404 and (await r.json())["error"] == "not found"
-            r = await c.get("/chat/uploads/x.png", headers=PLUGIN)
+            r = await c.get("/chat/uploads/x.png")
             assert r.status == 404 and (await r.json())["error"] == "bad file name"
     run(go())

@@ -1524,6 +1524,8 @@ async def send(doc, body):
 async def _send(doc, body):
     if not valid_doc(doc):
         return 400, {"ok": False, "error": "'doc' must be the file's doc id"}
+    if not _peers(doc):     # issue #2: only a file that is open in Figma right now
+        return 409, {"ok": False, "error": NO_PLUGIN}
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     text = text.strip()
     images = _save_images(body.get("images"))
@@ -1629,8 +1631,13 @@ def status_of(doc):
 
 # ─── HTTP ─────────────────────────────────────────────────────────────────
 
+NO_PLUGIN = "no plugin is connected for this file"
+
+
 def _blocked(request):
-    return _guard(request, allow_null_origin=True) if _guard else None
+    # Origin: null is refused here. The plugin talks chat over the /plugin socket,
+    # and its <img> loads from /chat/uploads/ send no Origin (issue #2).
+    return _guard(request) if _guard else None
 
 
 async def _body(request):
@@ -1703,6 +1710,8 @@ async def recheck_handler(request):
     blocked = _blocked(request)
     if blocked is not None:
         return blocked
+    if not _tabs():         # recheck may run an agent binary: only with a plugin open
+        return web.json_response({"ok": False, "error": "no plugin is connected"}, status=409)
     out = recheck()
     await broadcast_settings()
     return web.json_response(out)

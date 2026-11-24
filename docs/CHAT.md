@@ -122,17 +122,23 @@ Functions:
 
 ## HTTP
 
-All routes use the bridge guard: Origin `null` (the plugin) and no Origin
-(local tools) pass, any web page gets 403. `doc` must match `[A-Za-z0-9_-]{1,64}`,
-else 400.
+All routes use the bridge guard. A request with no Origin passes. Local tools
+send none, and neither does an `<img>` load from the plugin. Any Origin gets 403,
+and so does Origin `null`. The plugin sends chat over the `/plugin` WebSocket, so
+it does not need these routes. `doc` must match `[A-Za-z0-9_-]{1,64}`, else 400.
+
+A send runs only for a file that is open in Figma now. If no plugin window is
+connected with that `doc`, the answer is 409 and nothing starts. A recheck over
+HTTP needs at least one plugin window with a file id, else 409. The checks over
+the WebSocket stay the same.
 
 | route | body / query | answer |
 |---|---|---|
 | `GET /chat?doc=` | | `{ok, doc, messages, busy, activity, session, commands, lang, providers, settings, models}` |
 | `GET /chat/settings` | | `{ok, providers, settings, models}` |
 | `POST /chat/settings` | `{provider?, model?, effort?}` | the same shape; 400 with `error` on a bad value. Every tab gets a `settings` event |
-| `POST /chat/recheck` | | look for the agents again; the same shape; every tab gets a `settings` event |
-| `POST /chat/send` | `{doc, text, images?, quote?, answer?, lang?}` | `{ok, id}`; 400 if no text and no image |
+| `POST /chat/recheck` | | look for the agents again; the same shape; every tab gets a `settings` event; 409 if no plugin is open |
+| `POST /chat/send` | `{doc, text, images?, quote?, answer?, lang?}` | `{ok, id}`; 400 if no text and no image; 409 if no plugin is open on `doc` |
 | `POST /chat/stop` | `{doc}` | `{ok}`; harmless when idle |
 | `GET /chat/uploads/<file>` | | the saved image; no path escape |
 

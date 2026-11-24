@@ -1169,7 +1169,8 @@ async def root_handler(request: web.Request) -> web.Response:
             "WS /plugin": "Figma plugin connects here (one per open file)",
             "GET /chat?doc=": ("a file's agent chat: {messages, busy, activity, session, commands, "
                                "providers, settings, models}"),
-            "POST /chat/send": "{doc, text, images?, quote?, answer?, lang?} -> {ok, id}",
+            "POST /chat/send": ("{doc, text, images?, quote?, answer?, lang?} -> {ok, id}, "
+                                "or 409 if no plugin is open on doc"),
             "POST /chat/stop": "{doc} -> interrupt the agent in that file's chat",
             "GET /chat/settings": "{ok, providers, settings: {provider, model, effort}, models}",
             "POST /chat/settings": "{provider?, model?, effort?} -> the same shape, or 400",

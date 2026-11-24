@@ -221,7 +221,7 @@ def test_stop_while_claude_is_still_starting(chat_env, monkeypatch):
             await send(c, "dA", "say не треба")
             await asyncio.sleep(0.05)
             t0 = time.monotonic()
-            await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+            await c.post("/chat/stop", json={"doc": "dA"})
             await until(lambda: not chat.SESSIONS["dA"].busy, what="idle after stop")
             assert time.monotonic() - t0 < 3
             h = await history(c, "dA")
@@ -237,8 +237,8 @@ def test_stop_twice_then_send_again():
             await send(c, "dA", "slow")
             await until(lambda: chat.SESSIONS["dA"].sent, what="slow reached claude")
             await asyncio.gather(
-                c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN),
-                c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN))
+                c.post("/chat/stop", json={"doc": "dA"}),
+                c.post("/chat/stop", json={"doc": "dA"}))
             await until(lambda: not chat.SESSIONS["dA"].busy, what="idle after stop")
             h = await still_works(c, "dA", 1)
             assert errors(h) == []

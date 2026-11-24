@@ -185,12 +185,12 @@ def flag(argv, name):
 
 
 async def get_settings(c):
-    r = await c.get("/chat/settings", headers=PLUGIN)
+    r = await c.get("/chat/settings")
     return r.status, await r.json()
 
 
 async def set_settings(c, **body):
-    r = await c.post("/chat/settings", json=body, headers=PLUGIN)
+    r = await c.post("/chat/settings", json=body)
     return r.status, await r.json()
 
 
@@ -604,7 +604,7 @@ def test_a_saved_provider_that_is_gone_falls_back_to_one_that_is_found(chat_env,
             h = await idle_with(c, "dA", 1)
             assert h["messages"][-1]["text"] == "ok"
             monkeypatch.setattr(chat, "CODEX_CMD", [sys.executable, str(FAKE_CODEX)])
-            r = await c.post("/chat/recheck", headers=PLUGIN)     # Codex is back: so is the pick
+            r = await c.post("/chat/recheck")     # Codex is back: so is the pick
             assert (await r.json())["settings"]["provider"] == "codex"
         assert len(starts(chat_env)) == 1
     run(go())
@@ -819,7 +819,7 @@ def test_recheck_finds_a_provider_installed_later(chat_env, monkeypatch):
                 assert (await history(c, "dA"))["providers"] == []
                 monkeypatch.setattr(chat, "CODEX_CMD", [sys.executable, str(FAKE_CODEX)])
                 assert (await history(c, "dA"))["providers"] == []       # cached until a recheck
-                r = await c.post("/chat/recheck", json={}, headers=PLUGIN)
+                r = await c.post("/chat/recheck", json={})
                 assert r.status == 200
                 st = await r.json()
                 assert [p["id"] for p in st["providers"]] == ["codex"]
@@ -1114,7 +1114,7 @@ def test_codex_stop_terminates_the_turn_without_a_chat_line(chat_env):
                 await send(c, "dA", "slow")
                 await until(lambda: any(e["kind"] == "activity" for e in t.events), what="command started")
                 t0 = time.monotonic()
-                r = await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+                r = await c.post("/chat/stop", json={"doc": "dA"})
                 assert r.status == 200
                 await until(lambda: not chat.SESSIONS["dA"].busy, what="idle after stop")
                 assert time.monotonic() - t0 < chat.STOP_GRACE       # terminate, not the kill
@@ -1145,7 +1145,7 @@ def test_codex_stop_kills_a_turn_that_ignores_terminate(chat_env, monkeypatch):
             await send(c, "dA", "hang")
             rec = await until(lambda: next((r for r in codex_log(chat_env) if r.get("ignoring")), None),
                               what="hang started")
-            await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+            await c.post("/chat/stop", json={"doc": "dA"})
             await until(lambda: not chat.SESSIONS["dA"].busy, timeout=4, what="idle after kill")
             if os.name != "nt":                                # os.kill(pid, 0) kills on Windows
                 await until(lambda: not alive(rec["pid"]), timeout=4, what="the hung codex is gone")
@@ -1167,7 +1167,7 @@ def test_codex_stop_also_ends_the_wrapper_child(chat_env, monkeypatch):
             await send(c, "dA", "wrapped")
             rec = await until(lambda: next((r for r in codex_log(chat_env) if r.get("kid")), None),
                               what="wrapped started")
-            await c.post("/chat/stop", json={"doc": "dA"}, headers=PLUGIN)
+            await c.post("/chat/stop", json={"doc": "dA"})
             await until(lambda: not chat.SESSIONS["dA"].busy, timeout=4, what="idle after kill")
             await until(lambda: not alive(rec["kid"]), timeout=4, what="the child is gone too")
     run(go())

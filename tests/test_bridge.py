@@ -1914,6 +1914,8 @@ def test_bridge_is_busy_while_a_chat_message_is_being_stored(monkeypatch):
     async def go():
         s = Slow()
         monkeypatch.setattr(chat, "session", lambda doc: s)
+        bridge.build_app()          # wires the chat hooks: send takes only an open file
+        bridge.PLUGINS["c1"] = {"ws": StubWS(), "name": "F", "docSig": "doc1", "hello": True}
         task = asyncio.create_task(chat.send("doc1", {"text": "hi"}))
         await asyncio.sleep(0.01)
         during = bridge.bridge_idle()

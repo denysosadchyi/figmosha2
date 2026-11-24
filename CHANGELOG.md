@@ -10,6 +10,15 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+### Security
+
+- The HTTP chat routes now refuse Origin null with 403, like any other Origin.
+  The plugin sends chat over the WebSocket, so it is not affected. Reported in
+  issue #2.
+- A chat send over HTTP now runs only for a file that is open in Figma. With no
+  plugin connected for that file, the bridge answers 409 and starts nothing. A
+  recheck over HTTP also needs an open plugin. Reported in issue #2.
+
 ## [2.6.0] — 2026-11-23
 
 ### Changed

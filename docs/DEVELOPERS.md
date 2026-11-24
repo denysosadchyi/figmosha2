@@ -225,7 +225,7 @@ authentication beyond being on the machine.
 | `GET /targets` | — | `{files: [{name, fileKey, conn}]}` — connected Figma files |
 | `POST /clear` | `{target?, force?}` | drops a file's abandoned-script interlock |
 | `GET /` | — | service banner listing the endpoints |
-| `GET /chat`, `POST /chat/send`, `POST /chat/stop` | see [CHAT.md](CHAT.md) | the Claude chat of one file |
+| `GET /chat`, `POST /chat/send`, `POST /chat/stop` | see [CHAT.md](CHAT.md) | the Claude chat of one file. Origin `null` gets 403. A send gets 409 when no plugin is open on that file |
 | `WS /plugin` | — | where the Figma plugin connects (one per open file) |
 
 ```bash
@@ -329,8 +329,8 @@ Two checks handle it:
   always do on cross-origin requests, so its presence alone means the request
   came from a page, and it's refused. This closes the "simple request" trick of
   posting JSON as `text/plain` to dodge a CORS preflight. The plugin's sandboxed
-  iframe reports `null`. It is allowed through only on the WebSocket and the
-  chat routes (`/chat`).
+  iframe reports `null`. It is allowed through only on the WebSocket. The
+  chat routes refuse it, since the plugin sends chat over the WebSocket.
 - **Host** — pinned to the loopback names actually served, which closes DNS
   rebinding, where a page re-points its own hostname at `127.0.0.1` to become
   same-origin with the bridge and read the responses.
