@@ -225,6 +225,49 @@ async function sending() {
   off.close();
 }
 
+async function selectionContext() {
+  const p = await open();
+  p.type("без виділення"); p.enter();
+  check("no context yet: the send is as before", p.chatSends().pop(), { type: "chat-send", text: "без виділення" });
+  check("no context yet: no chip", p.$("#cCtx").hidden, true);
+
+  const page = { id: "1:1", name: "Logbook" };
+  const one = { page, sel: [{ id: "4:1", name: "Header", type: "FRAME" }], more: 0, in: [{ id: "2:1", name: "Home", type: "SECTION" }] };
+  p.pm({ type: "context", context: one }); await wait();
+  check("a selection shows the chip", p.$("#cCtx").hidden, false);
+  truthy("the chip names the node and its section", /Header/.test(p.$("#cCtx").textContent) && /Home/.test(p.$("#cCtx").textContent));
+  p.type("зроби синім"); p.enter();
+  check("the send carries the context", p.chatSends().pop(), { type: "chat-send", text: "зроби синім", context: one });
+
+  p.type("/clear"); p.enter();
+  check("a slash command goes without context", p.chatSends().pop(), { type: "chat-send", text: "/clear" });
+
+  p.$("#cCtxX").click();
+  check("x hides the chip", p.$("#cCtx").hidden, true);
+  p.type("без контексту"); p.enter();
+  check("after x the send has no context", p.chatSends().pop(), { type: "chat-send", text: "без контексту" });
+  p.type("і ще"); p.enter();
+  check("it stays off until the selection changes", "context" in p.chatSends().pop(), false);
+
+  const many = { page, sel: [one.sel[0], { id: "5:1", name: "Title", type: "TEXT" }], more: 3, in: [] };
+  p.pm({ type: "context", context: many }); await wait();
+  check("a new selection shows the chip again", p.$("#cCtx").hidden, false);
+  truthy("several nodes are counted, the rest included", /5/.test(p.$("#cCtx").textContent));
+  const none = { page, sel: [], more: 0, in: [] };
+  p.pm({ type: "context", context: none }); await wait();
+  truthy("nothing selected names the page", /Logbook/.test(p.$("#cCtx").textContent));
+  p.pm({ type: "context", context: "garbage" }); await wait();
+  check("a broken context hides the chip", p.$("#cCtx").hidden, true);
+
+  p.push({ kind: "message", message: msg(1, "me", "зроби синім", { context: one }) });
+  p.push({ kind: "message", message: msg(2, "claude", "готово", { context: one }) });
+  await wait();
+  truthy("my message shows what it referred to", /Header/.test((p.rows()[0].querySelector(".mctx") || {}).textContent || ""));
+  check("a reply shows no context line", p.rows()[1].querySelector(".mctx"), null);
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
 async function photos() {
   // Paste from the clipboard: a screenshot or a copied image.
   let p = await open();
@@ -1918,7 +1961,7 @@ async function codexSlash() {
 }
 
 (async () => {
-  for (const t of [loadAndModes, sending, photos, quotes, actionsAndQuestions, busyStreamStop, errorStates, scrolling, settingsScroll,
+  for (const t of [loadAndModes, sending, selectionContext, photos, quotes, actionsAndQuestions, busyStreamStop, errorStates, scrolling, settingsScroll,
                    statusIcon, settings, language, updateBar, updateCard, rerunCard, slashCommands, safety,
                    composeKeys, markdown, streaming, typingState, photoRemoval, quoteEdges, actionEdges, questionEdges, historyLoads, emptyStates, toasts,
                    helloAndIdentity, relay, iconPriority, updateButton, reconnects, staleCloseAfterVisible, modes, settingsEdges, slashAria,
