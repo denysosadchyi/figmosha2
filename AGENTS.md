@@ -404,6 +404,12 @@ Run `pytest -q` (Node and jsdom for the `*.test.js` suites; `JSDOM=/path/to/node
 - No real sleep over 100 ms. Use a fake clock (see `position_code.test.js`, `scroll_dom.test.js`).
 - Slow tests get `@pytest.mark.slow`.
 
+## Git workflow
+
+Branches, commits and PRs follow [`GIT_CONVENTION.md`](GIT_CONVENTION.md): short-lived
+`feat/` / `fix/` / `docs/`… branches from `master`, Conventional Commits
+(`fix(bridge): ...`), PRs into `master`, no attribution trailers. Commit or push only when asked.
+
 ## Releasing — every update ships as a release
 
 **Changes reach users only through releases, so every push of user-facing changes to `master` is
@@ -418,7 +424,7 @@ unreleased change is invisible to them. Releasing is part of finishing the work,
 4. **Test**: `pytest -q` — it also checks that `VERSION` has its CHANGELOG section.
 5. **Commit, tag, push both**:
    ```bash
-   git commit -am "Release x.y.z"
+   git commit -am "chore(release): x.y.z"
    git tag -a vx.y.z -m "Figmosha x.y.z"
    git push origin master vx.y.z
    ```
