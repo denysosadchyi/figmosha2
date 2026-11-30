@@ -143,8 +143,7 @@ const resizes = (p) => p.posted.filter((m) => m && m.type === "resize");
 function lastDecl(d, el, prop, pseudo) {
   let v = null;
   const walk = (list) => { for (const r of list) {
-    if (r.cssRules) continue;  // @media blocks
-    if (!r.selectorText) continue;
+    if (!r.selectorText) continue;  // @media and other blocks (a style rule has cssRules too since jsdom 28: nesting)
     const hit = r.selectorText.split(",").some((part) => {
       part = part.trim();
       if (pseudo) { if (!part.endsWith(pseudo)) return false; part = part.slice(0, -pseudo.length); }
