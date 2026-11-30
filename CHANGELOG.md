@@ -10,6 +10,15 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.6.1] — 2026-11-30
+
+### Changed
+
+- **Updates come from santaris-ai-inc/figmosha2.** The bridge checks this
+  fork's release tags, the plugin's Update button opens its release pages,
+  and the README clone links point to it. The original repo stays available
+  as the `upstream` remote for merging its changes by hand.
+
 ## [2.6.0] — 2026-11-23
 
 ### Changed

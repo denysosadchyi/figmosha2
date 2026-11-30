@@ -762,7 +762,7 @@ async function language() {
 // ─── update: the bar states and the card in the chat ──────────────────────
 
 const UPD = (latest, current = "2.3.0") => ({ type: "update", latest, current,
-  url: latest ? `https://github.com/denysosadchyi/figmosha2/releases/tag/v${latest}` : undefined });
+  url: latest ? `https://github.com/santaris-ai-inc/figmosha2/releases/tag/v${latest}` : undefined });
 
 async function updateBar() {
   const p = await open({ mode: "bar" });
@@ -775,7 +775,7 @@ async function updateBar() {
   check("update: the bar names the version", status(), bar("2.4.0"));
   p.$("#update").click();
   check("Update opens the release page", p.posted.filter((m) => m && m.type === "open-url").pop(),
-        { type: "open-url", url: "https://github.com/denysosadchyi/figmosha2/releases/tag/v2.4.0" });
+        { type: "open-url", url: "https://github.com/santaris-ai-inc/figmosha2/releases/tag/v2.4.0" });
   check("no card in bar mode", p.card(), null);
 
   p.bridge({ type: "outdated", running: "2026-01-01.1", expected: "2026-11-21.9" });
@@ -811,7 +811,7 @@ async function updateCard() {
 
   c.querySelector("[data-n=go]").click();
   check("Update in the card does what the bar button does", p.posted.filter((m) => m && m.type === "open-url").pop(),
-        { type: "open-url", url: "https://github.com/denysosadchyi/figmosha2/releases/tag/v2.4.0" });
+        { type: "open-url", url: "https://github.com/santaris-ai-inc/figmosha2/releases/tag/v2.4.0" });
   truthy("the card stays after Update", p.card());
 
   p.card().querySelector("[data-n=skip]").click();

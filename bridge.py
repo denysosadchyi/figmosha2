@@ -101,8 +101,8 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.6.0"
-REPO = "denysosadchyi/figmosha2"
+VERSION = "2.6.1"
+REPO = "santaris-ai-inc/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
 UPDATE_FIRST_DELAY = 5       # seconds: let the plugins reconnect first
 UPDATE: dict | None = None   # {"latest", "current", "url"} once a newer release exists

@@ -219,11 +219,11 @@ async function noticeTests() {
   check("nothing stored: empty skips", p.calls.posted.filter((m) => m.type === "notice-skips").pop(),
         { type: "notice-skips", update: null, rerun: null });
 
-  await p.figma.ui.onmessage({ type: "open-url", url: "https://github.com/denysosadchyi/figmosha2/releases/tag/v9.9.9" });
-  await p.figma.ui.onmessage({ type: "open-url", url: "https://github.com/denysosadchyi/figmosha2evil/x" });
+  await p.figma.ui.onmessage({ type: "open-url", url: "https://github.com/santaris-ai-inc/figmosha2/releases/tag/v9.9.9" });
+  await p.figma.ui.onmessage({ type: "open-url", url: "https://github.com/santaris-ai-inc/figmosha2evil/x" });
   await p.figma.ui.onmessage({ type: "open-url", url: "https://evil.example/" });
   check("Update opens only the project's pages", p.calls.opened,
-        ["https://github.com/denysosadchyi/figmosha2/releases/tag/v9.9.9"]);
+        ["https://github.com/santaris-ai-inc/figmosha2/releases/tag/v9.9.9"]);
 
   await p.figma.ui.onmessage({ type: "rerun" });
   check("re-run closes the plugin with a hint", p.calls.closed.length, 1);
@@ -377,9 +377,9 @@ async function miscMessageTests() {
 
   p = loadPlugin();
   await tick();
-  await send(p, { type: "open-url", url: "https://github.com/denysosadchyi/figmosha2" });
-  await send(p, { type: "open-url", url: "http://github.com/denysosadchyi/figmosha2/x" });
-  await send(p, { type: "open-url", url: { toString() { return "https://github.com/denysosadchyi/figmosha2/x"; } } });
+  await send(p, { type: "open-url", url: "https://github.com/santaris-ai-inc/figmosha2" });
+  await send(p, { type: "open-url", url: "http://github.com/santaris-ai-inc/figmosha2/x" });
+  await send(p, { type: "open-url", url: { toString() { return "https://github.com/santaris-ai-inc/figmosha2/x"; } } });
   await send(p, { type: "open-url" });
   check("no slash, http, non-string or missing url is not opened", p.calls.opened, []);
 

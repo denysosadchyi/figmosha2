@@ -53,7 +53,7 @@ The easy way: ask your agent to install Figmosha for you.
 2. Send this message:
 
    ```
-   Set up Figmosha for me: https://github.com/denysosadchyi/figmosha2
+   Set up Figmosha for me: https://github.com/santaris-ai-inc/figmosha2
    ```
 
    The agent downloads Figmosha and starts it. Then it tells you what to click
@@ -72,7 +72,7 @@ Type these commands in a terminal.
 macOS or Linux:
 
 ```bash
-git clone https://github.com/denysosadchyi/figmosha2.git
+git clone https://github.com/santaris-ai-inc/figmosha2.git
 cd figmosha2
 python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
 bash start-bridge.sh
@@ -81,7 +81,7 @@ bash start-bridge.sh
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/denysosadchyi/figmosha2.git
+git clone https://github.com/santaris-ai-inc/figmosha2.git
 cd figmosha2
 python -m venv venv; .\venv\Scripts\pip install -r requirements.txt
 .\start-bridge.ps1

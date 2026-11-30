@@ -364,7 +364,7 @@ turn the install off on your working copy.
 Hand this repo to a coding agent — Claude Code, Codex, or any agent that reads `AGENTS.md` — and let it do the setup:
 
 ```
-https://github.com/denysosadchyi/figmosha2 — set this up for me
+https://github.com/santaris-ai-inc/figmosha2 — set this up for me
 ```
 
 It clones the repo, creates the venv, installs the requirements, starts the bridge, and tells you what to click in Figma. `AGENTS.md` in the repo root is written for exactly this — Codex reads it directly, Claude Code through `CLAUDE.md`, which imports it — so the agent knows the whole workflow on macOS, Linux, WSL2 or native Windows.
@@ -380,7 +380,7 @@ Ask the agent for the smoke test and it will confirm the round trip works end to
 <summary>Prefer to do it by hand?</summary>
 
 ```bash
-git clone https://github.com/denysosadchyi/figmosha2.git
+git clone https://github.com/santaris-ai-inc/figmosha2.git
 cd figmosha2
 
 python3 -m venv venv && ./venv/bin/pip install -r requirements.txt     # macOS / Linux / WSL
@@ -617,7 +617,7 @@ python tests/live_stress.py 20              # against your real open files: 20 a
 
 ## Changelog
 
-See [CHANGELOG.md](../CHANGELOG.md) and the [releases](https://github.com/denysosadchyi/figmosha2/releases).
+See [CHANGELOG.md](../CHANGELOG.md) and the [releases](https://github.com/santaris-ai-inc/figmosha2/releases).
 Every update ships as a `vX.Y.Z` release. A clean clone on master installs it
 by itself and restarts the bridge. The chat then asks for one re-run of the
 plugin, if plugin files changed. On a developer copy, upgrade by hand: `git pull`,
