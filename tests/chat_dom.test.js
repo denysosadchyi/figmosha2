@@ -656,14 +656,26 @@ async function settings() {
   check("one row for each of the six settings", rows.length, 6);
   truthy("every select sits in a row", [...p.d.querySelectorAll("#settings select")].every((s) => s.closest(".srow")));
   const cs = (el) => p.w.getComputedStyle(el);
-  const flat = (v) => !v || v === "none" || v === "transparent" || v === "initial" || /^rgba\(0, 0, 0, 0\)$/.test(v);
+  // "none" alone, or with a default color in front ("currentcolor none", newer jsdom).
+  const flat = (v) => !v || /(^|\s)none$/.test(v) || v === "transparent" || v === "initial" || /^rgba\(0, 0, 0, 0\)$/.test(v);
+  // The declared value, as written in the style sheet: newer jsdom resolves var() in computed styles.
+  const declared = (el, prop) => {
+    let v = null;
+    for (const sh of p.d.styleSheets) for (const r of sh.cssRules) {
+      if (!r.selectorText) continue;
+      let hit = false;
+      try { hit = r.selectorText.split(",").some((x) => !x.includes("::") && el.matches(x.trim())); } catch (e) {}
+      if (hit && r.style.getPropertyValue(prop)) v = r.style.getPropertyValue(prop).trim();
+    }
+    return v;
+  };
   truthy("rows have no shadow and no card background", rows.every((r) => flat(cs(r).boxShadow) && flat(cs(r).backgroundColor) && flat(cs(r).background)));
   // Dividers: the top border of each visible row after the first visible one, from a token.
   // The page itself is closed here: a row counts as shown by its own hidden state and display.
   const rowOn = (r) => !r.hidden && cs(r).display !== "none";
   const lines = () => rows.filter(rowOn).map((r) => cs(r).borderTopStyle === "solid");
   check("an older bridge: three rows, one divider between each two", lines(), [false, true, true]);
-  truthy("the divider color is a token", rows.slice(1).every((r) => /^var\(--/.test(cs(r).borderTopColor)));
+  truthy("the divider color is a token", rows.filter(rowOn).slice(1).every((r) => /^var\(--/.test(declared(r, "border-top-color") || "")));
   p.push({ kind: "providers", providers: [{ id: "claude", name: "Claude Code", models: [] }], settings: { provider: "claude" } }); await wait();
   check("hidden rows add no divider", lines(), [false, true, true, true]);
   check("defaults before storage answers: 100 percent", [scaleVar(), p.chosen("scale")], ["1", "1"]);
