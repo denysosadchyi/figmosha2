@@ -36,7 +36,7 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 // A fake figma. opt: store (clientStorage), pluginData, storageOff (true, "get", "set"),
 // pluginDataOff, pages, fileKey ("throw" for a getter that throws), selection, nodes, noShow.
 function loadPlugin(opt = {}) {
-  const calls = { showUI: [], resize: [], posted: [], set: [], show: 0, opened: [], closed: [], pluginData: [] };
+  const calls = { showUI: [], resize: [], posted: [], set: [], show: 0, opened: [], closed: [], pluginData: [], on: {} };
   // A user who finished the first-run onboarding (tests/onboard_code.test.js).
   const store = Object.assign({ "figmosha-onboarded": 1 }, opt.store || {});
   const pluginData = Object.assign({ "figmosha-welcome": "1" }, opt.pluginData || {});
@@ -54,7 +54,8 @@ function loadPlugin(opt = {}) {
       async getAsync(k) { if (off === true || off === "get") throw new Error("off"); return store[k]; },
       async setAsync(k, v) { if (off === true || off === "set") throw new Error("off"); store[k] = v; calls.set.push([k, v]); },
     },
-    currentPage: { name: "Page 1", selection: opt.selection || [] },
+    currentPage: opt.page || { id: "0:1", name: "Page 1", type: "PAGE", selection: opt.selection || [] },
+    on(ev, fn) { (calls.on[ev] = calls.on[ev] || []).push(fn); },
     openExternal(u) { calls.opened.push(u); },
     closePlugin(m) { calls.closed.push(m); },
     root: {
@@ -269,6 +270,52 @@ async function identityTests() {
   truthy("other pages give another fallback id", fa !== fc);
   const broken = loadPlugin({ pluginDataOff: true, pages: null });
   check("no pages at all gives a null doc id", ofType(broken, "identity")[0].docSig, null);
+}
+
+// ─── selection context for the chat (docs/CHAT.md) ──────────────────────
+
+async function contextTests() {
+  const page = { id: "1:1", name: "Logbook", type: "PAGE", selection: [] };
+  const section = { id: "2:1", name: "Home", type: "SECTION", parent: page };
+  const top = { id: "3:1", name: "Screen", type: "FRAME", parent: page };
+  const inSection = { id: "4:1", name: "Header", type: "FRAME", parent: section };
+  const deep = { id: "5:1", name: "Title", type: "TEXT", parent: { id: "5:0", name: "Row", type: "FRAME", parent: top } };
+  const loose = { id: "6:1", name: "Note", type: "TEXT", parent: page };
+  let p = loadPlugin({ page });
+  const last = () => ofType(p, "context").pop().context;
+  check("context is posted on start, page only", last(), { page: { id: "1:1", name: "Logbook" }, sel: [], more: 0, in: [] });
+
+  page.selection = [inSection, deep];
+  p.calls.on.selectionchange.forEach((f) => f());
+  check("a selection change posts the nodes and their section or top frame", last(), {
+    page: { id: "1:1", name: "Logbook" },
+    sel: [{ id: "4:1", name: "Header", type: "FRAME" }, { id: "5:1", name: "Title", type: "TEXT" }],
+    more: 0,
+    in: [{ id: "2:1", name: "Home", type: "SECTION" }, { id: "3:1", name: "Screen", type: "FRAME" }] });
+
+  page.selection = [section, top, loose];
+  p.calls.on.selectionchange.forEach((f) => f());
+  check("a selected section or top frame is not its own container", last().in, []);
+
+  page.selection = Array.from({ length: 25 }, (_, i) => ({ id: "9:" + i, name: "n" + i, type: "RECTANGLE", parent: section }));
+  p.calls.on.selectionchange.forEach((f) => f());
+  check("at most 20 nodes, the rest counted", [last().sel.length, last().more, last().in.length], [20, 5, 1]);
+
+  page.selection = [{ id: "7:1", name: "x".repeat(200), type: "FRAME", parent: page }];
+  p.calls.on.selectionchange.forEach((f) => f());
+  check("long names are cut", last().sel[0].name.length, 80);
+
+  const other = { id: "8:1", name: "Foundation", type: "PAGE", selection: [] };
+  p.figma.currentPage = other;
+  p.calls.on.currentpagechange.forEach((f) => f());
+  check("a page change posts the new page", last().page, { id: "8:1", name: "Foundation" });
+
+  const n = ofType(p, "context").length;
+  await send(p, { type: "need-identity" });
+  check("a reloaded UI gets the context again", ofType(p, "context").length, n + 1);
+
+  p = loadPlugin({ page: { id: "1:1", name: "P", type: "PAGE", get selection() { throw new Error("gone"); } } });
+  check("a selection that throws still posts the page", ofType(p, "context").pop().context.sel, []);
 }
 
 // ─── window start-up and resize ───────────────────────────────────────────
@@ -634,7 +681,7 @@ function slashTests() {
 
 (async () => {
   for (const [name, fn] of [["window mode", modeTests], ["settings", settingsTests], ["notice", noticeTests],
-                            ["identity", identityTests], ["window", windowTests], ["settings edges", settingsEdgeTests],
+                            ["identity", identityTests], ["context", contextTests], ["window", windowTests], ["settings edges", settingsEdgeTests],
                             ["notice edges", noticeEdgeTests], ["messages", miscMessageTests], ["exec", execTests],
                             ["ChatCore", coreTests], ["slash commands", slashTests]]) {
     try { await fn(); } catch (e) { failed++; console.log(` FAIL  ${name} threw: ${e.stack}`); }

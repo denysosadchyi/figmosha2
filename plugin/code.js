@@ -61,6 +61,44 @@ function pageSignature() {
 }
 postIdentity();
 
+// What the designer is looking at, for the chat: the page, the selection and the
+// section or top-level frame holding it. The chat sends it with each message as a
+// pointer ("this" = the selection), never as a limit (docs/CHAT.md, Selection context).
+const CTX_SEL = 20, CTX_IN = 5, CTX_NAME = 80;
+const TOP_KINDS = new Set(["FRAME", "COMPONENT", "COMPONENT_SET", "GROUP"]);
+const ctxNode = (n) => ({ id: String(n.id), name: String(n.name || "").slice(0, CTX_NAME), type: String(n.type || "") });
+function containerOf(n) {
+  let found = null;
+  for (let p = n.parent; p && p.type !== "PAGE" && p.type !== "DOCUMENT"; p = p.parent) {
+    if (p.type === "SECTION") return p;                       // the nearest section wins
+    if (p.parent && p.parent.type === "PAGE" && TOP_KINDS.has(p.type)) found = p;  // else the top frame
+  }
+  return found;
+}
+function selectionContext() {
+  const page = figma.currentPage;
+  let sel = [];
+  try { sel = page.selection || []; } catch (e) { sel = []; }
+  const shown = sel.slice(0, CTX_SEL);
+  const ins = [], seen = new Set();
+  for (const n of shown) {
+    const c = containerOf(n);
+    if (c && !seen.has(c.id) && ins.length < CTX_IN) { seen.add(c.id); ins.push(ctxNode(c)); }
+  }
+  return { page: { id: String(page.id), name: String(page.name || "").slice(0, CTX_NAME) },
+           sel: shown.map(ctxNode), more: Math.max(0, sel.length - CTX_SEL), in: ins };
+}
+function postContext() {
+  try { figma.ui.postMessage({ type: "context", context: selectionContext() }); } catch (e) { /* no page yet */ }
+}
+postContext();
+try {
+  if (typeof figma.on === "function") {
+    figma.on("selectionchange", postContext);
+    figma.on("currentpagechange", postContext);
+  }
+} catch (e) { /* old Figma */ }
+
 // Window mode: the thin bar or the chat, switched by the chat icon in the UI.
 // The choice is kept per user in clientStorage and restored on the next run.
 const UI_MODES = { bar: [220, 28], chat: [380, 560] };
@@ -651,7 +689,7 @@ const HELPERS = {
 const ABORTED = new Set();
 
 figma.ui.onmessage = async (msg) => {
-  if (msg.type === "need-identity") { postIdentity(); await postSkips(); return; }
+  if (msg.type === "need-identity") { postIdentity(); postContext(); await postSkips(); return; }
   if (msg.type === "notice-skip") { await skipNotice(msg.kind, msg.version); return; }
   if (msg.type === "rerun") {
     // A plugin cannot restart itself. Close it and say how to run it again.
