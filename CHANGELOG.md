@@ -10,6 +10,8 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.7.0] — 2026-12-01
+
 ### Added
 
 - **The chat knows what you have selected.** Like an editor that tells the agent
