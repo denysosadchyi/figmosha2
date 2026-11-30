@@ -232,7 +232,13 @@
   .stop svg { width:18px; height:18px; }
   .stop:disabled { opacity:.45; cursor:default; }
   .qbar { width:100%; display:flex; align-items:center; gap:8px; padding:6px 6px 6px 12px; border-radius:var(--r-sm); background:var(--sunken); font-size:12px; line-height:1.4; color:var(--muted); }
-  .qbar[hidden], .att[hidden] { display:none; }
+  .qbar[hidden], .att[hidden], .ctx[hidden] { display:none; }
+  .ctx { align-self:flex-start; max-width:100%; display:inline-flex; align-items:center; gap:6px; padding:2px 2px 2px 8px; border-radius:var(--r-sm); background:var(--sunken); color:var(--muted); font-size:12px; line-height:1.4; }
+  .ctx > svg { flex:none; width:14px; height:14px; }
+  .ctx span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ctx button { flex:none; width:24px; height:24px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--muted); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+  .ctx button svg { width:14px; height:14px; }
+  .mctx { max-width:100%; color:var(--muted); font-size:11px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .qbar div { flex:1; min-width:0; }
   .qbar b { display:block; color:var(--accent); font-weight:600; }
   .qbar span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -442,6 +448,7 @@
         <button class="stop" id="cStop" type="button" title="Перервати завдання" aria-label="Перервати завдання"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z"/></svg></button>
       </div>
       <div class="qbar" id="cQbar" hidden><div><b></b><span></span></div><button type="button" id="cQbarX" aria-label="Прибрати цитату" title="Прибрати цитату"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M15 9l-6 6m0-6l6 6"/></svg></button></div>
+      <div class="ctx" id="cCtx" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M4 8V6a2 2 0 0 1 2-2h2m8 0h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2m-8 0H6a2 2 0 0 1-2-2v-2"/></svg><span></span><button type="button" id="cCtxX" aria-label="Не надсилати виділення" title="Не надсилати виділення"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M15 9l-6 6m0-6l6 6"/></svg></button></div>
       <div class="att" id="cAtt" hidden></div>
       <div class="field">
         <button class="clip" id="cClip" type="button" title="Прикріпити фото" aria-label="Прикріпити фото"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M7.9175 17.8068L15.8084 10.2535C16.7558 9.34668 16.7558 7.87637 15.8084 6.96951C14.861 6.06265 13.325 6.06265 12.3776 6.96951L4.54387 14.4681C2.74382 16.1911 2.74382 18.9847 4.54387 20.7077C6.34391 22.4308 9.26237 22.4308 11.0624 20.7077L19.0105 13.0997C21.6632 10.5605 21.6632 6.44362 19.0105 3.90441C16.3578 1.3652 12.0569 1.3652 9.40419 3.90441L3 10.0346"/></svg></button>
@@ -671,7 +678,7 @@ const I18N = {
     stUpdate: "Є нова версія {v}", stOk: "Підключено", stLinkErr: "Помилка зв'язку з мостом",
     stConn: "Підключаюсь до мосту", stSlot: ". Файл {i} з {n}",
     settings: "Налаштування", chatWith: "Чат з Claude", commands: "Команди Claude", stop: "Перервати завдання",
-    unquote: "Прибрати цитату", attach: "Прикріпити фото", placeholder: "Напиши, що зробити в цьому файлі",
+    unquote: "Прибрати цитату", ctxOff: "Не надсилати виділення", ctxPage: "Сторінка {p}", ctxMany: "Виділено: {n}", attach: "Прикріпити фото", placeholder: "Напиши, що зробити в цьому файлі",
     message: "Повідомлення", send: "Надіслати", back: "Назад до чату", scale: "Масштаб інтерфейсу",
     theme: "Тема", themeSystem: "Як у Figma", themeLight: "Світла", themeDark: "Темна", lang: "Мова",
     you: "Ти", system: "Система", photo: "Фото",
@@ -699,7 +706,7 @@ const I18N = {
     stUpdate: "New version {v}", stOk: "Connected", stLinkErr: "No link to the bridge",
     stConn: "Connecting to the bridge", stSlot: ". File {i} of {n}",
     settings: "Settings", chatWith: "Chat with Claude", commands: "Claude commands", stop: "Stop the task",
-    unquote: "Remove the quote", attach: "Attach a photo", placeholder: "Tell Claude what to do in this file",
+    unquote: "Remove the quote", ctxOff: "Don't send the selection", ctxPage: "Page {p}", ctxMany: "{n} selected", attach: "Attach a photo", placeholder: "Tell Claude what to do in this file",
     message: "Message", send: "Send", back: "Back to the chat", scale: "Interface scale",
     theme: "Theme", themeSystem: "Like Figma", themeLight: "Light", themeDark: "Dark", lang: "Language",
     you: "You", system: "System", photo: "Photo",
@@ -731,7 +738,7 @@ function t(key, vars) {
 const I18N_DOM = [
   ["#setbtn", "title aria-label", "settings"], ["#chatbtn", "title aria-label", "chatWith"],
   ["#update", "text", "updateBtn"], ["#chat", "aria-label", "chatWith"], ["#cCmds", "aria-label", "commands"],
-  ["#cStop", "title aria-label", "stop"], ["#cQbarX", "title aria-label", "unquote"],
+  ["#cStop", "title aria-label", "stop"], ["#cQbarX", "title aria-label", "unquote"], ["#cCtxX", "title aria-label", "ctxOff"],
   ["#cClip", "title aria-label", "attach"], ["#cInput", "placeholder", "placeholder"], ["#cInput", "aria-label", "message"],
   ["#cSend", "title aria-label", "send"], ["#settings", "aria-label", "settings"], ["#sBack", "title aria-label", "back"],
   ["#settings h2", "text", "settings"], ["#sScaleH", "text", "scale"], ["#sThemeH", "text", "theme"],
@@ -961,6 +968,7 @@ window.onmessage = (e) => {
     return;
   }
   if (m.type === "ui-mode") { setMode(m.mode); return; }  // code.js resized the window
+  if (m.type === "context") { setCtx(m.context); return; }  // the selection or the page changed
   if (m.type === "settings") { applySettings(m); return; }  // stored scale and theme, on start
   if (m.type === "onboarding") { showOnboard(m.show === true); return; }  // first run of this user
   if (m.type === "welcome") { showWelcome(m.show === true); return; }  // first run in this file
@@ -1012,6 +1020,9 @@ let onboardOn = false;  // the first-run onboarding is open (see showOnboard)
 let unread = false;
 let busySince = 0, stopping = false;
 let quoteId = null, attached = [], qDraft = {}, lastSent = null, focusNext = null;
+// The page and selection from code.js (docs/CHAT.md, Selection context). x turns it off
+// until the next selection or page change.
+let ctxNow = null, ctxOff = false;
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12.5l4.5 4.5L19 7"/></svg>';
 const QUOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.5 17L4.5 12L9.5 7M4.5 12L14.5 12C16.1667 12 19.5 13 19.5 17"/></svg>';
 const SEND_SVG = $c("cSend").innerHTML;
@@ -1020,8 +1031,24 @@ const whoName = (m) => !m ? "Claude" : m.from === "me" ? t("you") : m.from === "
 const hhmm = (s) => new Date(s * 1000).toLocaleTimeString(t("locale"), { hour: "2-digit", minute: "2-digit" });
 const quoteText = (m) => (m.text || "").trim().replace(/\s+/g, " ") || ((m.images || []).length ? t("photo") : "");
 
+const validCtx = (c) => c && typeof c === "object" && c.page && typeof c.page === "object" && Array.isArray(c.sel) ? c : null;
+// "Header · Home", "5 selected · Home", or "Page Logbook" when nothing is selected.
+function ctxLabel(c) {
+  if (!validCtx(c)) return "";
+  const n = c.sel.length + (+c.more || 0);
+  const where = (c.in && c.in[0] && c.in[0].name) || c.page.name || "";
+  if (!n) return t("ctxPage", { p: c.page.name || "" });
+  return (n === 1 ? c.sel[0].name : t("ctxMany", { n })) + (where ? " · " + where : "");
+}
+function renderCtx() {
+  const box = $c("cCtx"), on = !!ctxNow && !ctxOff;
+  box.hidden = !on;
+  if (on) box.querySelector("span").textContent = ctxLabel(ctxNow);
+}
+function setCtx(c) { ctxNow = validCtx(c); ctxOff = false; renderCtx(); }
 function chatSend(body) {
   if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t("noBridge")); return false; }
+  if (ctxNow && !ctxOff && !/^\/\S/.test(body.text || "")) body = Object.assign({}, body, { context: ctxNow });
   try { ws.send(JSON.stringify(Object.assign({ type: "chat-send" }, body))); } catch (e) { toast(t("notSent")); return false; }
   return true;
 }
@@ -1219,7 +1246,8 @@ function rowHtml(m, last, ans) {
     ? `<div class="acts">${m.actions.map((x, i) => `<button type="button" class="act" data-act="${C.esc(x)}"><span class="ak" aria-hidden="true">${C.actionLetter(i)}</span><span>${C.esc(x)}</span></button>`).join("")}</div>` : "";
   const text = (m.text || "").trim();
   const bubble = text || m.questions || acts ? `<div class="msg ${m.from}${m.from === "system" && !m.error ? " info" : ""}">${quote}${C.renderText(text)}${m.questions ? qsHtml(m, ans) : ""}${acts}</div>` : quote;
-  return `<div class="mrow ${m.from}" data-mid="${m.id}">${imgs}${bubble}<div class="mfoot"><small class="meta">${hhmm(m.t)}</small>${m.from === "system" ? "" : `<button type="button" class="qbtn" data-q="${m.id}" aria-label="${t("quote")}" title="${t("quote")}">${QUOTE_SVG}</button>`}</div></div>`;
+  const ctx = m.from === "me" && validCtx(m.context) ? `<div class="mctx">${C.esc(ctxLabel(m.context))}</div>` : "";
+  return `<div class="mrow ${m.from}" data-mid="${m.id}">${imgs}${bubble}${ctx}<div class="mfoot"><small class="meta">${hhmm(m.t)}</small>${m.from === "system" ? "" : `<button type="button" class="qbtn" data-q="${m.id}" aria-label="${t("quote")}" title="${t("quote")}">${QUOTE_SVG}</button>`}</div></div>`;
 }
 
 // Follow new text while the list is at the bottom. Only a scroll up by the user stops this.
@@ -1348,6 +1376,8 @@ cInput.addEventListener("paste", (e) => {
   if (fs.length) { e.preventDefault(); addFiles(fs); }
 });
 $c("cQbarX").onclick = () => setQuote(null);
+$c("cCtxX").onclick = () => { ctxOff = true; renderCtx(); cInput.focus(); };
+LANG_HOOKS.push(renderCtx);
 $c("cClip").onclick = () => $c("cFile").click();
 $c("cFile").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
 $c("cAtt").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { attached.splice(+b.dataset.rm, 1); renderAtt(); } });

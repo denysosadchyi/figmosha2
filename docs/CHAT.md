@@ -132,7 +132,7 @@ else 400.
 | `GET /chat/settings` | | `{ok, providers, settings, models}` |
 | `POST /chat/settings` | `{provider?, model?, effort?}` | the same shape; 400 with `error` on a bad value. Every tab gets a `settings` event |
 | `POST /chat/recheck` | | look for the agents again; the same shape; every tab gets a `settings` event |
-| `POST /chat/send` | `{doc, text, images?, quote?, answer?, lang?}` | `{ok, id}`; 400 if no text and no image |
+| `POST /chat/send` | `{doc, text, images?, quote?, answer?, lang?, context?}` | `{ok, id}`; 400 if no text and no image |
 | `POST /chat/stop` | `{doc}` | `{ok}`; harmless when idle |
 | `GET /chat/uploads/<file>` | | the saved image; no path escape |
 
@@ -185,6 +185,29 @@ assistant event `error` field (`authentication_failed`, `rate_limit`,
 `billing_error`, `server_error`, `invalid_request`) or the result subtype
 (`error_max_turns`); if there is none, the text is matched. The CLI's own
 English error bubble (`is_api_error_message`) is not stored as a Claude message.
+
+## Selection context
+
+Like an IDE that tells the agent which file is open, the plugin tells it what the
+designer is looking at. It is a pointer, not a limit: the system prompt says the
+agent may still read and change anything else (variables, styles, components,
+other pages).
+
+- `code.js` posts `{type: "context", context}` to the UI on start, on `need-identity`,
+  on `selectionchange` and on `currentpagechange`:
+  `{page: {id, name}, sel: [{id, name, type}], more, in: [{id, name, type}]}`.
+  `sel` holds the first 20 selected nodes, and `more` counts the rest. `in` holds, for
+  each of those nodes, the nearest SECTION, or else the top-level frame, component or
+  group. It is deduplicated, at most 5, and never the node itself. Names are cut to
+  80 characters.
+- The UI shows it as a chip above the composer: one node and where it is, "N selected",
+  or the page when nothing is selected. Every `chat-send` carries it as `context`,
+  except slash commands. ✕ turns it off until the next selection or page change. My
+  messages keep a small line saying what they referred to.
+- `chat.py` cleans it (`clean_context`: known fields only, the same caps, a broken one
+  is dropped and the text still goes), stores it on the message, and puts one line
+  before the text for the agent:
+  `[Designer's view: page "Logbook" (1:1). Selected: "Header" FRAME 4:1, in "Home" SECTION 2:1]`.
 
 ## Error states
 

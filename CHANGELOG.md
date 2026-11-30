@@ -10,6 +10,15 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+### Added
+
+- **The chat knows what you have selected.** Like an editor that tells the agent
+  which file is open, every message carries the page and the selection, with
+  the section or frame that holds it. A chip above the input shows it, and ✕
+  leaves it out until you select something else. "This" now means the
+  selection. The agent can still work anywhere else in the file: variables,
+  styles, components, other pages.
+
 ## [2.6.1] — 2026-11-30
 
 ### Changed

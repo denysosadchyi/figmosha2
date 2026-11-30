@@ -101,7 +101,53 @@ First option
 Second option
 ```
 Open questions you need answered go in a ```questions block, one per line.
+A message may start with [Designer's view: ...]: the page and the selection when they
+sent it. "This", "here" and "it" mean that selection. It is a pointer, not a limit:
+read and change anything else in the file (variables, styles, components, other
+pages) as the task needs.
 """
+
+# The designer's page and selection, sent by the plugin with each message (docs/CHAT.md,
+# Selection context). Whatever arrives is cut down to these caps; a broken one is dropped.
+CTX_SEL, CTX_IN, CTX_NAME, CTX_ID = 20, 5, 80, 40
+
+
+def _ctx_node(n, page=False):
+    if not isinstance(n, dict) or not isinstance(n.get("id"), str) or not n["id"]:
+        return None
+    name = n.get("name") if isinstance(n.get("name"), str) else ""
+    out = {"id": n["id"][:CTX_ID], "name": name[:CTX_NAME]}
+    if not page:
+        out["type"] = n["type"][:CTX_ID] if isinstance(n.get("type"), str) else ""
+    return out
+
+
+def clean_context(raw):
+    """The plugin's context, kept to known fields and caps; None if it is not one."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("sel"), list):
+        return None
+    page = _ctx_node(raw.get("page"), page=True)
+    if page is None:
+        return None
+    nodes = [n for n in (_ctx_node(x) for x in raw["sel"]) if n]
+    more = raw.get("more") if isinstance(raw.get("more"), int) and not isinstance(raw.get("more"), bool) else 0
+    ins = raw.get("in") if isinstance(raw.get("in"), list) else []
+    return {"page": page, "sel": nodes[:CTX_SEL], "more": max(0, more) + max(0, len(nodes) - CTX_SEL),
+            "in": [n for n in (_ctx_node(x) for x in ins) if n][:CTX_IN]}
+
+
+def context_line(ctx):
+    """One line for the agent: [Designer's view: page "P" (1:2). Selected: ...]."""
+    page = ctx["page"]
+    out = f'[Designer\'s view: page "{page["name"]}" ({page["id"]}). '
+    if not ctx["sel"]:
+        return out + "Nothing selected]"
+    out += "Selected: " + "; ".join(f'"{n["name"]}" {n["type"]} {n["id"]}' for n in ctx["sel"])
+    if ctx["more"]:
+        out += f' +{ctx["more"]} more'
+    if ctx["in"]:
+        out += ", in " + "; ".join(f'"{n["name"]}" {n["type"]} {n["id"]}' for n in ctx["in"])
+    return out + "]"
 
 # The chat language, from the plugin settings: Claude's replies and the bridge's own notes.
 # A message without lang keeps the file's last one (uk at first).
@@ -1527,6 +1573,7 @@ async def _send(doc, body):
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     text = text.strip()
     images = _save_images(body.get("images"))
+    ctx = clean_context(body.get("context"))
     if not text and not images:
         return 400, {"ok": False, "error": "empty message"}
 
@@ -1547,7 +1594,10 @@ async def _send(doc, body):
         if target:
             quote = {"id": target["id"], "from": target["from"], **({"agent": target["agent"]} if target.get("agent") else {}), "text": target["text"]}
 
-    m = await s.add("me", text, images=[u for u, _, _ in images], quote=quote, answer=answer)
+    cmd = slash_command(text) if not images and not answer else None
+    if cmd:
+        ctx = None              # a command goes to the agent as typed
+    m = await s.add("me", text, images=[u for u, _, _ in images], quote=quote, answer=answer, context=ctx)
     dropped = len(body["images"]) - len(images) if isinstance(body.get("images"), list) else 0
     if dropped > 0:
         await s.add("system", s.t("photo_dropped") if dropped == 1
@@ -1557,7 +1607,6 @@ async def _send(doc, body):
         await s.add("system", s.t("no_provider"), error=True)
         return 200, {"ok": True, "id": m["id"]}
     provider = settings()["provider"]
-    cmd = slash_command(text) if not images and not answer else None
     if cmd in CLEAR_COMMANDS:
         await s.set_busy(True)
         s.inbox.put_nowait(_Clear(provider))   # in order: after the turns queued before it
@@ -1579,11 +1628,11 @@ async def _send(doc, body):
     if cmd:
         quote = None            # Claude must see the command first, as typed
 
-    prefix = ""
+    prefix = context_line(ctx) + "\n\n" if ctx else ""
     if answer:
-        prefix = s.t("answer_to", q=quote["text"])
+        prefix += s.t("answer_to", q=quote["text"])
     elif quote:
-        prefix = s.t("quoted", q="\n".join("> " + x for x in quote["text"].splitlines()))
+        prefix += s.t("quoted", q="\n".join("> " + x for x in quote["text"].splitlines()))
     if images:
         content = [{"type": "image", "source": {"type": "base64", "media_type": media, "data": b64}}
                    for _, media, b64 in images]

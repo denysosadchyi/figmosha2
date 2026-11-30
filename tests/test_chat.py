@@ -1971,3 +1971,71 @@ def test_http_edges_of_send_stop_and_uploads():
             r = await c.get("/chat/uploads/x.png", headers=PLUGIN)
             assert r.status == 404 and (await r.json())["error"] == "bad file name"
     run(go())
+
+
+# ─── selection context (docs/CHAT.md, Selection context) ──────────────────
+
+CTX = {"page": {"id": "1:1", "name": "Logbook"},
+       "sel": [{"id": "4:1", "name": "Header", "type": "FRAME"}], "more": 0,
+       "in": [{"id": "2:1", "name": "Home", "type": "SECTION"}]}
+
+
+def test_the_selection_goes_before_the_text_and_is_stored(chat_env):
+    async def go():
+        async with bridge_client() as c:
+            await send(c, "dA", "say ок", context=CTX)
+            h = await idle_with(c, "dA", 1)
+            mine = [m for m in h["messages"] if m["from"] == "me"][-1]
+            assert mine["context"] == CTX
+            assert mine["text"] == "say ок"
+        sent = user_contents(chat_env)[-1]
+        assert sent == chat.context_line(CTX) + "\n\nsay ок"
+        assert '"Header" FRAME 4:1' in sent and '"Home" SECTION 2:1' in sent and '"Logbook"' in sent
+    run(go())
+
+
+def test_the_context_line_for_nothing_and_for_many():
+    page = {"page": {"id": "1:1", "name": "Logbook"}, "sel": [], "more": 0, "in": []}
+    assert "Nothing selected" in chat.context_line(page)
+    many = dict(CTX, sel=CTX["sel"] * 2, more=7)
+    assert "+7 more" in chat.context_line(many)
+
+
+@pytest.mark.parametrize("raw", ["x", 5, [], {"sel": "x"}, {"page": "p", "sel": []}, {"page": {"id": 1}, "sel": [1, 2]}])
+def test_a_broken_context_is_dropped(raw):
+    assert chat.clean_context(raw) is None
+
+
+def test_a_context_is_capped():
+    raw = {"page": {"id": "1:1", "name": "P" * 500, "extra": 1},
+           "sel": [{"id": str(i), "name": "n", "type": "RECTANGLE", "x": 1} for i in range(1000)] + ["junk"],
+           "more": "lots", "in": [{"id": str(i), "name": "s", "type": "SECTION"} for i in range(50)]}
+    c = chat.clean_context(raw)
+    assert len(c["sel"]) == 20 and c["more"] == 980 and len(c["in"]) == 5
+    assert len(c["page"]["name"]) == 80 and "extra" not in c["page"] and "x" not in c["sel"][0]
+
+
+def test_a_broken_context_still_sends_the_text(chat_env):
+    async def go():
+        async with bridge_client() as c:
+            status, _ = await send(c, "dA", "say ок", context={"sel": "x"})
+            assert status == 200
+            h = await idle_with(c, "dA", 1)
+            assert "context" not in [m for m in h["messages"] if m["from"] == "me"][-1]
+        assert user_contents(chat_env)[-1] == "say ок"
+    run(go())
+
+
+def test_a_command_with_a_context_goes_as_is(chat_env):
+    async def go():
+        async with bridge_client() as c:
+            await send(c, "dA", "say a")
+            await idle_with(c, "dA", 1)
+            await send(c, "dA", "/review-it src", context=CTX)
+            await idle_with(c, "dA", 2)
+        assert user_texts(chat_env)[-1] == "/review-it src"
+    run(go())
+
+
+def test_the_prompt_says_the_selection_is_not_a_limit():
+    assert "not a limit" in chat.SYSTEM_PROMPT and "variables" in chat.SYSTEM_PROMPT
