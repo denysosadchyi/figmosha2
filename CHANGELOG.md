@@ -10,6 +10,12 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+### Added
+
+- **Tiếng Việt (Vietnamese)** in the language setting and the first-run guide. The
+  plugin texts, the bridge notes and the errors are translated, and Claude
+  answers in Vietnamese.
+
 ## [2.7.0] — 2026-12-01
 
 ### Added

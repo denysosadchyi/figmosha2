@@ -130,7 +130,7 @@ Click the gear icon next to the chat icon to open the settings.
 
 - **Interface scale:** 90, 100, 110 or 125 percent.
 - **Theme:** Like Figma, Light or Dark. Like Figma uses the same theme as Figma.
-- **Language:** English or Українська (Ukrainian). The plugin texts change at
+- **Language:** English, Українська (Ukrainian) or Tiếng Việt (Vietnamese). The plugin texts change at
   once. The agent answers in this language from your next message.
 - **Agent:** Claude Code or Codex. You can select only an agent that is
   installed on your computer.

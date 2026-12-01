@@ -151,7 +151,7 @@ def context_line(ctx):
 
 # The chat language, from the plugin settings: Claude's replies and the bridge's own notes.
 # A message without lang keeps the file's last one (uk at first).
-LANGS = ("uk", "en")
+LANGS = ("uk", "en", "vi")
 TEXTS = {
     "uk": {
         "reply": "Reply in Ukrainian.",
@@ -215,6 +215,37 @@ TEXTS = {
         "answer_to": "[Answer to your question: {q}]\n",
         "quoted": "[Quote from the chat]\n{q}\n\n",
     },
+    "vi": {
+        "reply": "Reply in Vietnamese.",
+        "lang_switched": "(Ngôn ngữ chat đã đổi sang tiếng Việt. Reply in Vietnamese from this message on, "
+                         "even if the talk so far was in another language. Hãy trả lời bằng tiếng Việt.)",
+        "disk": "Không lưu được lịch sử chat vào đĩa. Kiểm tra dung lượng trống và quyền của thư mục.",
+        "died": "Claude Code đã dừng (mã {code}). {tail}",
+        "compacting": "Đang nén cuộc trò chuyện",
+        "compacted": "Đã nén cuộc trò chuyện. Claude giờ làm việc dựa trên bản tóm tắt ngắn của nó.",
+        "cleared": "Đã bắt đầu cuộc trò chuyện mới. {agent} không thấy các tin nhắn trước đó.",
+        "no_claude": "Không tìm thấy Claude Code ({cmd}). Hãy cài claude và đăng nhập trong terminal.",
+        "no_start": "Không khởi động được Claude Code: {e}",
+        "broken": "Chat đã gặp sự cố. {e}",
+        "lost": "Không tìm thấy cuộc trò chuyện cũ. Đã bắt đầu cuộc mới.",
+        "bridge_down": "Bridge đã dừng khi Claude đang làm việc. Câu trả lời bị ngắt. "
+                       "Hãy gửi lại tin nhắn.",
+        "photo_dropped": "Chưa thêm ảnh. Tệp quá lớn hoặc bị hỏng.",
+        "photos_dropped": "Chưa thêm {n} ảnh. Các tệp quá lớn hoặc bị hỏng.",
+        "terminal": "Lệnh /{cmd} chỉ chạy trong terminal. Ở đây không chạy được.",
+        "locked": "Lệnh /{cmd} bị tắt ở đây. Hãy chọn mô hình và mức nỗ lực trong cài đặt.",
+        "switched": "Giờ {provider} trả lời. Mô hình là {model}.",
+        "no_provider": "Không tìm thấy Claude Code hay Codex trên máy chạy bridge. "
+                       "Hãy cài một trong hai và đăng nhập trong terminal.",
+        "codex_refused": "Lệnh /{cmd} chỉ hoạt động với Claude Code. Codex không có lệnh này.",
+        "codex_died": "Codex đã dừng (mã {code}). {tail}",
+        "codex_error": "Codex trả về lỗi.",
+        "codex_no_start": "Không khởi động được Codex: {e}",
+        "unknown": "Không có lệnh /{cmd}. Gõ / và chọn một lệnh trong danh sách.",
+        "question": "Câu hỏi {n}. {q}",
+        "answer_to": "[Trả lời câu hỏi của bạn: {q}]\n",
+        "quoted": "[Trích từ chat]\n{q}\n\n",
+    },
 }
 
 
@@ -255,39 +286,47 @@ def parse_reply(text):
     return clean.strip(), actions[:4], questions[:10]
 
 
-# What Claude Code reports, in words the designer understands (uk, en). Matched first by the
+# What Claude Code reports, in words the designer understands (uk, en, vi). Matched first by the
 # error kind (the assistant event's `error`, or the result subtype), then by the text.
 ERRORS = [
     ("authentication_failed", r"log ?in|api key|oauth|authenticat",
      "Claude Code не увійшов в акаунт. Відкрий термінал на комп'ютері з мостом. "
      "Запусти claude і виконай /login.",
      "Claude Code is not logged in. Open a terminal on the bridge computer. "
-     "Run claude and type /login."),
+     "Run claude and type /login.",
+     "Claude Code chưa đăng nhập. Mở terminal trên máy chạy bridge. "
+     "Chạy claude rồi gõ /login."),
     ("rate_limit", r"limit", "Ліміт підписки Claude вичерпано. Спробуй пізніше.",
-     "The Claude subscription limit is used up. Try again later."),
+     "The Claude subscription limit is used up. Try again later.",
+     "Đã dùng hết giới hạn gói Claude. Hãy thử lại sau."),
     ("billing_error", r"credit|billing", "Проблема з оплатою Claude. Перевір підписку в акаунті.",
-     "There is a Claude billing problem. Check the subscription in your account."),
+     "There is a Claude billing problem. Check the subscription in your account.",
+     "Có vấn đề thanh toán với Claude. Kiểm tra gói đăng ký trong tài khoản."),
     ("server_error", r"overloaded|api error: 5\d\d",
      "Сервер Claude зараз не відповідає. Спробуй ще раз за хвилину.",
-     "The Claude server does not answer now. Try again in a minute."),
+     "The Claude server does not answer now. Try again in a minute.",
+     "Máy chủ Claude hiện không phản hồi. Hãy thử lại sau một phút."),
     ("invalid_request", r"prompt is too long", "Claude не прийняв запит.",
-     "Claude did not accept the request."),
+     "Claude did not accept the request.",
+     "Claude không chấp nhận yêu cầu."),
     ("error_max_turns", None, "Claude зробив забагато кроків і зупинився. Напиши, щоб він продовжив.",
-     "Claude took too many steps and stopped. Ask it to go on."),
+     "Claude took too many steps and stopped. Ask it to go on.",
+     "Claude đã làm quá nhiều bước và dừng lại. Hãy bảo nó tiếp tục."),
 ]
 GENERIC_ERROR = "Claude Code повернув помилку."
 GENERIC_ERROR_EN = "Claude Code returned an error."
+GENERIC_ERROR_VI = "Claude Code trả về lỗi."
 LOST_SESSION = "No conversation found"
 
 
 def error_text(kind, raw, lang="uk"):
     """A line for a Claude Code error in the chat language, with the original text as the detail line."""
     raw = (raw or "").strip()
-    i = 3 if lang == "en" else 2
+    i = {"en": 3, "vi": 4}.get(lang, 2)
+    generic = {"en": GENERIC_ERROR_EN, "vi": GENERIC_ERROR_VI}.get(lang, GENERIC_ERROR)
     line = next((e[i] for e in ERRORS if kind and e[0] == kind), None)
     if line is None:
-        line = next((e[i] for e in ERRORS if e[1] and raw and re.search(e[1], raw, re.I)),
-                    GENERIC_ERROR_EN if lang == "en" else GENERIC_ERROR)
+        line = next((e[i] for e in ERRORS if e[1] and raw and re.search(e[1], raw, re.I)), generic)
     return f"{line}\n{raw}" if raw else line
 
 

@@ -1373,6 +1373,13 @@ def test_error_text_trims_and_drops_an_empty_detail():
     assert chat.error_text(None, "  Prompt is too long \n") == _line("invalid_request") + "\nPrompt is too long"
 
 
+def test_every_language_has_every_text_and_error_line():
+    assert set(chat.TEXTS["vi"]) == set(chat.TEXTS["en"]) == set(chat.TEXTS["uk"])
+    assert all(len(e) == 5 for e in chat.ERRORS)
+    assert chat.error_text("rate_limit", "", "vi") == chat.ERRORS[1][4]
+    assert chat.error_text(None, "", "vi") == chat.GENERIC_ERROR_VI
+
+
 # ─── a lost session (--resume finds nothing) ──────────────────────────────
 
 def _wrapper(tmp_path, on_resume):

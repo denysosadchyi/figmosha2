@@ -109,10 +109,11 @@ const SETTINGS_KEY = "figmosha-settings";
 const UI_SCALES = [0.9, 1, 1.1, 1.25];
 const UI_THEMES = ["system", "light", "dark"];
 // Interface and chat language. Settings stored before it existed have no lang: uk.
-const UI_LANGS = ["uk", "en"];
+const UI_LANGS = ["uk", "en", "vi"];
 const RERUN_HINT = {
   uk: "Запусти Figmosha знову. Він візьме нову версію.",
   en: "Run Figmosha again. It will load the new version.",
+  vi: "Hãy chạy lại Figmosha. Nó sẽ tải phiên bản mới.",
 };
 // Chat window size set by dragging its edges (base px at scale 1), kept per user.
 const CHAT_SIZE_KEY = "figmosha-chat-size";

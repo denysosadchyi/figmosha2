@@ -488,6 +488,7 @@
       <span class="dd"><select id="sLang" aria-labelledby="sLangH">
         <option value="uk" lang="uk">Українська</option>
         <option value="en" lang="en">English</option>
+        <option value="vi" lang="vi">Tiếng Việt</option>
       </select></span>
     </div>
     <div class="srow">
@@ -598,11 +599,22 @@ var ChatCore = (function () {
     insights: "Report about your sessions", autocompact: "When to compact by itself", "reload-skills": "Read the skills again",
     "skill-doctor": "Find extra skills"
   };
+  var HINTS_VI = {
+    clear: "Bắt đầu cuộc trò chuyện mới", compact: "Nén cuộc trò chuyện thành bản tóm tắt", context: "Xem đã dùng bao nhiêu ngữ cảnh",
+    usage: "Xem giới hạn và chi phí", model: "Đổi mô hình", effort: "Đổi mức nỗ lực", fast: "Bật chế độ nhanh",
+    init: "Tạo CLAUDE.md cho dự án", rename: "Đổi tên cuộc trò chuyện", recap: "Tóm tắt ngắn phiên làm việc",
+    "code-review": "Review các thay đổi trong code", "security-review": "Kiểm tra bảo mật của thay đổi", simplify: "Đơn giản hóa code đã đổi",
+    mcp: "Quản lý máy chủ MCP", config: "Đổi cài đặt", "output-style": "Chọn kiểu trả lời",
+    advisor: "Hỏi ý kiến mô hình mạnh hơn", debug: "Tìm nguyên nhân lỗi", doctor: "Kiểm tra cài đặt Claude Code",
+    loop: "Lặp lại một việc", schedule: "Lên lịch một việc", goal: "Làm cho đến khi đạt mục tiêu",
+    insights: "Báo cáo về các phiên của bạn", autocompact: "Khi nào tự nén cuộc trò chuyện", "reload-skills": "Đọc lại các skill",
+    "skill-doctor": "Tìm các skill thừa"
+  };
   var ORDER = Object.keys(HINTS);
   var FALLBACK_COMMANDS = ["clear", "compact", "context", "usage", "init", "rename", "recap", "code-review", "simplify"]
     .map(function (n) { return n === "clear" ? { name: n, aliases: ["reset", "new"] } : { name: n }; });
   function commandHint(c, lang) {
-    var hints = lang === "en" ? HINTS_EN : HINTS;
+    var hints = lang === "en" ? HINTS_EN : lang === "vi" ? HINTS_VI : HINTS;
     if (hints[c.name]) return hints[c.name];
     var d = String(c.description || "").trim(), m = /^.*?[.!?](?=\s|$)/.exec(d);
     return m ? m[0] : d;
@@ -725,6 +737,34 @@ const I18N = {
     naTitle: "An agent is needed",
     naText: "The chat works with Claude Code or Codex. Install one of them on the bridge computer.",
     naLogin: "Then log in to it in a terminal.", naCheck: "Check again", naNone: "No agent found yet.",
+  },
+  vi: {
+    connecting: "Connecting…", connected: "connected", error: "Error", reconnecting: "Reconnecting…",
+    rerunBar: "New version: re-run plugin", updateBar: "New version {v}", updateBtn: "Update",
+    updateTitle: "Figmosha {v} đã ra mắt. Bạn đang dùng {c}. Mở ghi chú phát hành",
+    stBusy: "Đang chạy script", stErr: "Lỗi script", stRerun: "Có phiên bản mới. Hãy khởi động lại plugin",
+    stUpdate: "Có phiên bản mới {v}", stOk: "Đã kết nối", stLinkErr: "Mất liên kết với bridge",
+    stConn: "Đang kết nối với bridge", stSlot: ". Tệp {i} trên {n}",
+    settings: "Cài đặt", chatWith: "Trò chuyện với Claude", commands: "Lệnh của Claude", stop: "Dừng tác vụ",
+    unquote: "Bỏ trích dẫn", ctxOff: "Không gửi vùng chọn", ctxPage: "Trang {p}", ctxMany: "Đã chọn {n}", attach: "Đính kèm ảnh", placeholder: "Nói cho Claude biết cần làm gì trong tệp này",
+    message: "Tin nhắn", send: "Gửi", back: "Quay lại cuộc trò chuyện", scale: "Tỷ lệ giao diện",
+    theme: "Giao diện", themeSystem: "Theo Figma", themeLight: "Sáng", themeDark: "Tối", lang: "Ngôn ngữ",
+    you: "Bạn", system: "Hệ thống", photo: "Ảnh",
+    noBridge: "Mất liên kết với bridge", notSent: "Không gửi được", noPhoto: "Không mở được ảnh",
+    notStopped: "Không dừng được", gone: "Tin nhắn này không còn nữa",
+    answers: "Đã trả lời {d} trên {n}", yourAnswer: "Câu trả lời của bạn", answerTo: "Trả lời câu hỏi {i}",
+    sendAnswer: "Gửi câu trả lời",
+    rerunTitle: "Plugin đã được cập nhật.", rerunSub: "Hãy khởi động lại để dùng phiên bản mới.", rerunGo: "Khởi động lại",
+    updTitle: "Có phiên bản mới {v}.", updYours: "Bạn đang dùng phiên bản {c}. ", updSub: "Nút Cập nhật sẽ mở ghi chú của phiên bản mới.",
+    updGo: "Cập nhật", skip: "Bỏ qua", quote: "Trích dẫn",
+    empty: "Nói cho Claude biết cần làm gì trong tệp này. Claude Code làm việc ngay trong tệp này và thấy mọi thứ bạn thấy.",
+    stopping: "Đang dừng", writing: "Đang viết câu trả lời", thinking: "Đang suy nghĩ", sec: "{n} giây", min: "{n} phút",
+    unphoto: "Bỏ ảnh", locale: "vi-VN",
+    agent: "Agent", model: "Mô hình", effort: "Mức nỗ lực", notFound: "Không tìm thấy trên máy chạy bridge",
+    eff_low: "Thấp", eff_medium: "Vừa", eff_high: "Cao", eff_xhigh: "Rất cao", eff_max: "Tối đa", eff_ultra: "Ultra",
+    naTitle: "Cần một agent",
+    naText: "Chat hoạt động với Claude Code hoặc Codex. Hãy cài một trong hai trên máy chạy bridge.",
+    naLogin: "Sau đó đăng nhập trong terminal.", naCheck: "Kiểm tra lại", naNone: "Chưa tìm thấy agent.",
   },
 };
 let uiLang = "uk";
@@ -1447,7 +1487,7 @@ cMsgs.addEventListener("submit", (e) => {
 // code.js stores them in figma.clientStorage and sends them on start. A tap
 // here applies them at once and sends them to code.js, which resizes the
 // window by the scale. System theme follows the class Figma puts on <html>.
-const SCALES = [0.9, 1, 1.1, 1.25], THEMES = ["system", "light", "dark"], LANGS = ["uk", "en"];
+const SCALES = [0.9, 1, 1.1, 1.25], THEMES = ["system", "light", "dark"], LANGS = ["uk", "en", "vi"];
 const settings = { scale: 1, theme: "system", lang: "uk" };
 function applyTheme() {
   const c = rootEl.classList;
@@ -1669,6 +1709,18 @@ const WELCOME_TEXT = {
       { icon: "canvas", text: "Claude changes the canvas through Figmosha." },
     ],
   },
+  vi: {
+    label: "Làm quen với Claude",
+    title: "Xin chào. Đây là Claude trong Figma",
+    intro: "Claude làm việc trong tệp này cùng bạn.",
+    rows: [
+      { icon: "chat", text: "Nói cho Claude biết cần làm gì trong tệp." },
+      { icon: "file", text: "Mỗi tệp có một cuộc trò chuyện. Nó được lưu lại." },
+      { icon: "photo", text: "Dán ảnh từ clipboard." },
+      { icon: "slash", text: "Gõ / để chọn một lệnh." },
+      { icon: "canvas", text: "Claude sửa canvas thông qua Figmosha." },
+    ],
+  },
 };
 // Solar linear icons, 2px stroke.
 const WELCOME_ICONS = {
@@ -1805,6 +1857,28 @@ const ONBOARD_TEXT = {
     scaleText: "The window resizes right away.",
     note: "You can change all of this later in Settings.",
   },
+  vi: {
+    label: "Làm quen với Figmosha",
+    step: "Bước {i} trên {n}",
+    skip: "Bỏ qua",
+    back: "Quay lại",
+    next: "Tiếp",
+    start: "Bắt đầu",
+    introTitle: "Xin chào, đây là Figmosha với Claude",
+    intro: "Claude làm việc ngay trong tệp Figma của bạn. Bạn mô tả công việc, Claude thực hiện.",
+    rows: [
+      { icon: "chat", text: "Nói cho Claude biết cần làm gì." },
+      { icon: "canvas", text: "Claude tự sửa canvas giúp bạn." },
+      { icon: "file", text: "Mỗi tệp có cuộc trò chuyện riêng." },
+    ],
+    langTitle: "Chọn ngôn ngữ",
+    langText: "Đây là ngôn ngữ giao diện. Claude cũng trả lời bằng ngôn ngữ này.",
+    themeTitle: "Chọn giao diện",
+    themeText: "Giao diện đổi ngay lập tức. Lựa chọn đầu tiên theo Figma.",
+    scaleTitle: "Chọn tỷ lệ",
+    scaleText: "Cửa sổ đổi kích thước ngay lập tức.",
+    note: "Bạn có thể đổi tất cả những điều này sau trong Cài đặt.",
+  },
 };
 // Solar linear icons, 2px stroke (the row icons are the welcome ones).
 const ONBOARD_ICONS = {
@@ -1864,7 +1938,7 @@ function renderOnboard() {
     + '<ul class="olist">' + T.rows.map((r) => '<li class="orow"><span class="oico">' + onIcon(r.icon) + '</span><span>' + C.esc(r.text) + '</span></li>').join("") + '</ul></div>'
     + '<div class="ostep" role="group" aria-labelledby="onH2">' + head(2, "globe", T.langTitle, T.langText)
     + '<div class="ochoices" role="radiogroup" aria-labelledby="onH2">'
-    + radio("lang", "uk", "Українська", ' class="ochoice" lang="uk"') + radio("lang", "en", "English", ' class="ochoice" lang="en"') + '</div></div>'
+    + radio("lang", "uk", "Українська", ' class="ochoice" lang="uk"') + radio("lang", "en", "English", ' class="ochoice" lang="en"') + radio("lang", "vi", "Tiếng Việt", ' class="ochoice" lang="vi"') + '</div></div>'
     + '<div class="ostep" role="group" aria-labelledby="onH3">' + head(3, "sun", T.themeTitle, T.themeText)
     + '<div class="ochoices" role="radiogroup" aria-labelledby="onH3">'
     + [["system", "monitor", "themeSystem"], ["light", "sun", "themeLight"], ["dark", "moon", "themeDark"]]
