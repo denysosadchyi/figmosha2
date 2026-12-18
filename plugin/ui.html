@@ -300,19 +300,20 @@
   .glow.on { opacity:1; }
   .glow.on::after { animation:beam 1.1s cubic-bezier(.45,0,.55,1) infinite alternate; }
   @keyframes beam { 0% { transform:translateX(0) scaleY(.7); } 50% { transform:translateX(33.33%) scaleY(1.5); } 100% { transform:translateX(66.67%) scaleY(.7); } }
-  /* notice card: a new version is out, or the plugin needs a re-run */
-  .mrow.notice { align-self:stretch; max-width:100%; margin-top:12px; }
-  .hint + .mrow.notice { margin-top:0; }
+  /* notice banner above the compose box: a new version is out, or the plugin needs a re-run */
+  .notice { display:flex; align-items:center; gap:10px; margin:0 8px 8px; padding:8px 8px 8px 10px; border-radius:var(--r-lg); background:var(--accent-soft); color:var(--text); }
+  .notice .nbtn { flex:none; }
+  .nskip { flex:none; display:grid; place-items:center; width:24px; height:24px; margin-left:-4px; padding:0; border:0; border-radius:50%; background:none; color:var(--muted); cursor:pointer; }
+  .nskip:hover { background:var(--hover); color:var(--text); }
+  .nskip:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .nskip svg { width:22px; height:22px; }
   .hint.wempty { margin:auto 0; display:flex; flex-direction:column; gap:14px; padding:2px 4px 0; text-align:left; color:var(--text); }
   @media (prefers-reduced-motion:reduce) { .wempty .willo, .wempty .wrow { animation:none; } }
-  .ncard { padding:10px; border:1px solid var(--line2); border-radius:var(--r-lg); background:var(--surface); }
-  .nhead { display:flex; align-items:flex-start; gap:10px; }
-  .nicon { flex:none; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; background:var(--accent-soft); color:var(--accent); }
-  .nicon svg { width:16px; height:16px; }
-  .ntext { flex:1; min-width:0; padding-top:1px; line-height:1.4; }
+  .nicon { flex:none; display:grid; color:var(--accent); }
+  .nicon svg { width:18px; height:18px; }
+  .ntext { flex:1; min-width:0; line-height:1.35; overflow-wrap:anywhere; }
   .ntext b { display:block; font-size:13px; font-weight:600; }
   .ntext span { display:block; font-size:12px; color:var(--muted); }
-  .nacts { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 0 38px; }
   .nbtn { font:inherit; font-size:12px; font-weight:600; line-height:1.2; padding:7px 12px; border:1px solid var(--line2); border-radius:999px; background:var(--surface); color:var(--text); cursor:pointer; }
   .nbtn:hover { background:var(--hover); }
   .nbtn.primary { padding:8px 13px; border:0; background:var(--accent-fill); color:var(--on-accent); }
@@ -486,6 +487,7 @@
     <div class="msgs" id="cMsgs" aria-live="polite"></div>
     <div class="toast" id="cToast" role="status"></div>
     <div class="glow" id="cGlow" aria-hidden="true"></div>
+    <div id="cNotice" role="status"></div>
     <form class="compose" id="cCompose">
       <div class="cmds" id="cCmds" role="listbox" aria-label="Команди Claude" hidden></div>
       <div class="typing" id="cTyping" hidden>
@@ -715,9 +717,9 @@ const ICONS = {
 // The bar status line is English in both, as before.
 const I18N = {
   uk: {
-    connecting: "Connecting…", connected: "connected", error: "Error", reconnecting: "Reconnecting…",
-    rerunBar: "New version: re-run plugin", updateBar: "New version {v}", updateBtn: "Update",
-    updateTitle: "Figmosha {v} is out (this is {c}) — open the release notes",
+    connecting: "Підключаюсь…", connected: "підключено", error: "Помилка", reconnecting: "Підключаюсь знову…",
+    rerunBar: "Перезапусти плагін", updateBar: "Нова версія {v}", updateBtn: "Що нового",
+    updateTitle: "Вийшла Figmosha {v}. У тебе {c}. Відкрити опис нової версії",
     stBusy: "Виконую скрипт", stErr: "Помилка в скрипті", stRerun: "Є нова версія. Перезапусти плагін",
     stUpdate: "Є нова версія {v}", stOk: "Підключено", stLinkErr: "Помилка зв'язку з мостом",
     stConn: "Підключаюсь до мосту", stSlot: ". Файл {i} з {n}",
@@ -730,9 +732,9 @@ const I18N = {
     notStopped: "Не вийшло зупинити", gone: "Цього повідомлення вже немає",
     answers: "Відповіді {d} з {n}", yourAnswer: "Твоя відповідь", answerTo: "Відповідь на питання {i}",
     sendAnswer: "Надіслати відповідь",
-    rerunTitle: "Плагін оновився.", rerunSub: "Перезапусти його. Тоді запрацює нова версія.", rerunGo: "Перезапустити",
-    updTitle: "Є нова версія {v}.", updYours: "У тебе версія {c}. ", updSub: "Оновити відкриє опис нової версії.",
-    updGo: "Оновити", skip: "Пропустити", quote: "Цитувати",
+    rerunTitle: "Плагін оновився", rerunSub: "Зараз стара версія", rerunGo: "Перезапустити",
+    updTitle: "Нова версія {v}", updYours: "У тебе {c}",
+    updGo: "Що нового", skip: "Пропустити", quote: "Цитувати",
     empty: "Напиши, що зробити в цьому файлі. Claude Code працює саме з ним і бачить усе, що бачиш ти.",
     stopping: "Зупиняюсь", writing: "Пишу відповідь", thinking: "Думаю", sec: "{n} с", min: "{n} хв",
     unphoto: "Прибрати фото", locale: "uk-UA",
@@ -749,7 +751,7 @@ const I18N = {
   },
   en: {
     connecting: "Connecting…", connected: "connected", error: "Error", reconnecting: "Reconnecting…",
-    rerunBar: "New version: re-run plugin", updateBar: "New version {v}", updateBtn: "Update",
+    rerunBar: "New version: re-run plugin", updateBar: "New version {v}", updateBtn: "Release notes",
     updateTitle: "Figmosha {v} is out. You have {c}. Open the release notes",
     stBusy: "Running a script", stErr: "Script error", stRerun: "New version. Restart the plugin",
     stUpdate: "New version {v}", stOk: "Connected", stLinkErr: "No link to the bridge",
@@ -763,9 +765,9 @@ const I18N = {
     notStopped: "Could not stop", gone: "This message is gone",
     answers: "Answers {d} of {n}", yourAnswer: "Your answer", answerTo: "Answer to question {i}",
     sendAnswer: "Send the answer",
-    rerunTitle: "The plugin is updated.", rerunSub: "Restart it. Then the new version works.", rerunGo: "Restart",
-    updTitle: "New version {v}.", updYours: "You have version {c}. ", updSub: "Update opens the notes of the new version.",
-    updGo: "Update", skip: "Skip", quote: "Quote",
+    rerunTitle: "The plugin is updated", rerunSub: "This is the old one", rerunGo: "Restart",
+    updTitle: "New version {v}", updYours: "You have {c}",
+    updGo: "Release notes", skip: "Skip", quote: "Quote",
     empty: "Tell Claude what to do in this file. Claude Code works with this file and sees all that you see.",
     stopping: "Stopping", writing: "Writing the reply", thinking: "Thinking", sec: "{n} s", min: "{n} min",
     unphoto: "Remove the photo", locale: "en-GB",
@@ -1523,7 +1525,7 @@ function qsHtml(m, ans) {
   }).join("")}</div>`;
 }
 
-// The notice card at the end of the chat. Re-run beats Update, as in the bar.
+// The notice banner between the messages and the compose box. Re-run beats Update, as in the bar.
 const REFRESH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3.68 13V11.33C3.68 6.73 7.44 3 12.08 3C15.12 3 17.78 4.6 19.25 7M2 11.33L3.68 13L5.36 11.33"/><path d="M20.31 11V12.67C20.31 17.27 16.54 21 11.88 21C8.83 21 6.16 19.4 4.68 17M22 12.67L20.31 11L18.63 12.67"/></g></svg>';
 const RESTART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.36 8.05L17.66 7.34C14.53 4.22 9.47 4.22 6.34 7.34C3.22 10.47 3.22 15.53 6.34 18.66C9.47 21.78 14.53 21.78 17.66 18.66C19.47 16.84 20.23 14.37 19.94 12M18.36 3.81V8.05H14.12"/></svg>';
 function noticeKind() {
@@ -1537,9 +1539,10 @@ function noticeHtml() {
   const [icon, title, sub, go] = kind === "rerun"
     ? [RESTART_SVG, t("rerunTitle"), t("rerunSub"), t("rerunGo")]
     : [REFRESH_SVG, t("updTitle", { v: C.esc(update.latest) }),
-       (update.current ? t("updYours", { c: C.esc(update.current) }) : "") + t("updSub"), t("updGo")];
-  return `<div class="mrow notice" data-kind="${kind}" role="status"><div class="ncard"><div class="nhead"><span class="nicon">${icon}</span><div class="ntext"><b>${title}</b><span>${sub}</span></div></div>`
-    + `<div class="nacts"><button type="button" class="nbtn primary" data-n="go">${go}</button><button type="button" class="nbtn" data-n="skip">${t("skip")}</button></div></div></div>`;
+       update.current ? t("updYours", { c: C.esc(update.current) }) : "", t("updGo")];
+  return `<div class="notice" data-kind="${kind}"><span class="nicon">${icon}</span><div class="ntext"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`
+    + `<button type="button" class="nbtn primary" data-n="go">${go}</button>`
+    + `<button type="button" class="nskip" data-n="skip" aria-label="${t("skip")}" title="${t("skip")}">${XS}</button></div>`;
 }
 
 function rowHtml(m, last, ans) {
@@ -1595,7 +1598,9 @@ function renderChat() {
     try { card = welcomeBody(""); } catch (e) { /* before the welcome texts load */ }
     html = card ? `<div class="hint wempty">${card}</div>` : `<div class="hint">${t("empty")}</div>`;
   }
-  html += noticeHtml();
+  // Before the scroll: the banner makes the list shorter.
+  const note = $c("cNotice"), nhtml = noticeHtml();
+  if (note._html !== nhtml) { note.innerHTML = nhtml; note._html = nhtml; }
   if (box._html !== html) {
     const act = document.activeElement, ak = act && act.closest && act.closest(".qf") ? act.closest(".qf").dataset.k : null;
     box.innerHTML = html; box._html = html;
@@ -1702,21 +1707,21 @@ cCompose.addEventListener("submit", (e) => {
   cMsgs._seen = false;  // jump to the bottom when my message lands
   if (welcomeOn && closeWelcome()) cInput.focus();  // the first message from the welcome screen
 });
-cMsgs.addEventListener("click", (e) => {
+$c("cNotice").addEventListener("click", (e) => {
   const nb = e.target.closest(".notice [data-n]");
-  if (nb) {
-    const kind = nb.closest(".notice").dataset.kind;
-    if (nb.dataset.n === "go") {
-      if (kind === "rerun") parent.postMessage({ pluginMessage: { type: "rerun" } }, "*");
-      else openUpdate();
-      return;
-    }
-    const version = kind === "rerun" ? outdatedTo : update.latest;
-    skips = Object.assign({}, skips, { [kind]: version });
-    parent.postMessage({ pluginMessage: { type: "notice-skip", kind, version } }, "*");
-    render(); renderChat();
+  if (!nb) return;
+  const kind = nb.closest(".notice").dataset.kind;
+  if (nb.dataset.n === "go") {
+    if (kind === "rerun") parent.postMessage({ pluginMessage: { type: "rerun" } }, "*");
+    else openUpdate();
     return;
   }
+  const version = kind === "rerun" ? outdatedTo : update.latest;
+  skips = Object.assign({}, skips, { [kind]: version });
+  parent.postMessage({ pluginMessage: { type: "notice-skip", kind, version } }, "*");
+  render(); renderChat();
+});
+cMsgs.addEventListener("click", (e) => {
   const qb = e.target.closest(".qbtn"); if (qb) { setQuote(+qb.dataset.q); return; }
   const g = e.target.closest(".mq");
   if (g) {

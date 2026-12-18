@@ -115,7 +115,7 @@ async function open({ mode = "chat", history = [], busy = false, activity = [], 
     // A text from the page's I18N table, in the current language.
     tr: (key, vars) => w.eval("t")(key, vars),
     bridge(m) { ws().onmessage({ data: JSON.stringify(m) }); },
-    card: () => d.querySelector("#cMsgs .notice"),
+    card: () => d.querySelector("#cNotice .notice"),
     st: () => [...d.querySelector("#icon").classList].filter((c) => c.startsWith("st-")),
     label: () => d.querySelector("#icon").getAttribute("aria-label"),
     of: (t) => posted.filter((m) => m && m.type === t),
@@ -687,7 +687,7 @@ async function language() {
   const lastSet = () => p.posted.filter((m) => m && m.type === "settings").pop();
   const lastLoad = () => p.sent.filter((m) => m.type === "chat-load").pop();
   const checked = () => [p.chosen("lang")];
-  const buttons = () => [...p.card().querySelectorAll("button")].map((b) => b.textContent.trim());
+  const buttons = () => [...p.card().querySelectorAll("button")].map((b) => b.textContent.trim() || b.getAttribute("aria-label"));
   // Every text and label a designer can see or hear, outside the chat messages.
   const uiText = () => {
     const out = [];
@@ -806,7 +806,7 @@ async function updateCard() {
   const c = p.card();
   truthy("update in chat mode: a card is shown", c);
   truthy("the card names the new version", /2\.4\.0/.test(c && c.textContent));
-  check("the card is after the messages", p.d.querySelector("#cMsgs").lastElementChild === c, true);
+  truthy("the banner is outside the list, above the compose box", !c.closest("#cMsgs") && p.$("#cNotice").nextElementSibling === p.$("#cCompose"));
   truthy("user text has no dashes or quotes", c && !/[—–"«»“”„']/.test(c.textContent));
 
   c.querySelector("[data-n=go]").click();
@@ -831,7 +831,7 @@ async function updateCard() {
   check("a newer version: the header names it", p.$("#status").textContent, p.tr("updateBar", { v: "2.5.0" }));
   p.push({ kind: "message", message: msg(2, "claude", "ще") });
   await wait();
-  check("the card stays last after a new message", p.d.querySelector("#cMsgs").lastElementChild === p.card(), true);
+  truthy("the banner stays after a new message", p.card());
   p.close();
 
   // A new window: code.js tells the UI what was skipped before.
@@ -848,7 +848,7 @@ async function updateCard() {
   q.bridge(UPD("2.4.1"));
   await wait();
   truthy("a newer version than the skipped one shows", q.card());
-  truthy("the card sits under the hint in an empty chat", q.$("#cMsgs .hint"));
+  truthy("the empty chat keeps its hint next to the banner", q.$("#cMsgs .hint"));
   q.close();
 
   // Skips that arrive after the update still hide the card.
@@ -870,7 +870,7 @@ async function rerunCard() {
   await wait();
   const c = p.card();
   truthy("stale plugin: a re-run card", c && c.dataset.kind === "rerun");
-  check("only one card", p.d.querySelectorAll("#cMsgs .notice").length, 1);
+  check("only one card", p.d.querySelectorAll(".notice").length, 1);
   truthy("user text has no dashes or quotes", c && !/[—–"«»“”„']/.test(c.textContent));
   c.querySelector("[data-n=go]").click();
   check("Restart asks code.js to close the plugin", p.posted.filter((m) => m && m.type === "rerun").length, 1);
