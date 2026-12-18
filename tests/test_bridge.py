@@ -602,6 +602,39 @@ def test_update_loop_keeps_offer_when_a_check_fails(monkeypatch):
     assert bridge.UPDATE and bridge.UPDATE["latest"] == "9.0.0"
 
 
+def test_a_plugin_start_checks_for_a_release(monkeypatch):
+    """A hello checks at once, but not when the last check is fresh."""
+    checks = []
+
+    async def fake_check():
+        checks.append(1)
+        return None
+
+    async def go():
+        monkeypatch.setattr(bridge, "check_for_update", fake_check)
+        monkeypatch.setattr(bridge, "UPDATE_FIRST_DELAY", 0)
+        c = await make_client()
+        task = asyncio.create_task(bridge._update_loop(None))
+        try:
+            await asyncio.sleep(0.02)
+            assert len(checks) == 1
+            async with FakePlugin(c):
+                await asyncio.sleep(0.05)
+            assert len(checks) == 1, "the last check is fresh"
+            monkeypatch.setattr(bridge, "_UPDATE_CHECKED",
+                                bridge.time.monotonic() - bridge.UPDATE_MIN_GAP - 1)
+            async with FakePlugin(c):
+                await asyncio.sleep(0.05)
+                assert len(checks) == 2
+            async with FakePlugin(c):
+                await asyncio.sleep(0.05)
+            assert len(checks) == 2, "that start was a check too"
+        finally:
+            task.cancel()
+            await c.close()
+    run(go())
+
+
 def test_no_update_check_env_turns_it_off(monkeypatch):
     app = web.Application()
     monkeypatch.setenv("FIGMOSHA_NO_UPDATE_CHECK", "1")

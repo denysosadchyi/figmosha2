@@ -375,7 +375,7 @@ carries a `notice` (the CLI prints it as `⚠`), `/status` flags the file with `
 plugin bar turns purple with "New version: re-run plugin", and `figmosha doctor` names the fix. Tell
 the user — don't keep working against old code.
 
-**Newer Figmosha released.** Every 6 hours the bridge reads the `vX.Y.Z` release tags on GitHub. If one
+**Newer Figmosha released.** Every 6 hours, and when a plugin connects (at most once in 10 minutes), the bridge reads the `vX.Y.Z` release tags on GitHub. If one
 is newer than its `VERSION`, `/status` has `update: {latest, current, url}`, `/exec` replies carry a
 `notice`, the plugin bar shows "New version X.Y.Z" with an Update button (opens the release notes), and
 `doctor` prints a `!` line. Mention it to the user once; updating is `git pull`, restart the bridge,

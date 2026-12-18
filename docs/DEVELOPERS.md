@@ -339,8 +339,9 @@ Two checks handle it:
 unknowable. The bridge says so loudly at startup. Don't do it on a network you
 share.
 
-The bridge makes one outgoing request of its own: every 6 hours it reads the
-list of release tags from the GitHub API (it sends nothing about you or your
+The bridge makes one outgoing request of its own: every 6 hours, and when a
+plugin connects (at most once in 10 minutes), it reads the list of release tags
+from the GitHub API (it sends nothing about you or your
 files), so the plugin bar can offer an update. Set
 `FIGMOSHA_NO_UPDATE_CHECK=1` to turn that off. `FIGMOSHA_FAKE_LATEST=9.9.9`
 pretends that version is out, without asking GitHub, to try the update UI.

@@ -10,6 +10,13 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.7.4] — 2026-12-18
+
+### Changed
+
+- The bridge also looks for a new release when the plugin starts, at most once
+  in 10 minutes. The check every 6 hours stays.
+
 ## [2.7.3] — 2026-12-18
 
 ### Changed

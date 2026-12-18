@@ -101,11 +101,14 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.7.3"
+VERSION = "2.7.4"
 REPO = "denysosadchyi/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
+UPDATE_MIN_GAP = 10 * 60     # seconds: a plugin start checks again only after this long
 UPDATE_FIRST_DELAY = 5       # seconds: let the plugins reconnect first
 UPDATE: dict | None = None   # {"latest", "current", "url"} once a newer release exists
+_UPDATE_WAKE: asyncio.Event | None = None   # set -> the update loop checks now
+_UPDATE_CHECKED = 0.0        # time.monotonic() of the last check
 _SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -322,10 +325,23 @@ async def _auto_update(version) -> bool:
     return True
 
 
+def check_update_soon():
+    """A plugin started: look for a release now, not at the next 6-hour check.
+
+    Plugins also reconnect by themselves, and each open file is a connection of
+    its own, so a check younger than UPDATE_MIN_GAP is enough.
+    """
+    if _UPDATE_WAKE is not None and time.monotonic() - _UPDATE_CHECKED >= UPDATE_MIN_GAP:
+        _UPDATE_WAKE.set()
+
+
 async def _update_loop(app):
-    global AUTO_UPDATE
+    global AUTO_UPDATE, _UPDATE_WAKE, _UPDATE_CHECKED
     await asyncio.sleep(UPDATE_FIRST_DELAY)
+    wake = _UPDATE_WAKE = asyncio.Event()
     while True:
+        wake.clear()
+        _UPDATE_CHECKED = time.monotonic()
         fake = os.environ.get("FIGMOSHA_FAKE_LATEST")
         latest = fake or await check_for_update()
         if latest is not None and not fake and _is_newer(latest) \
@@ -341,7 +357,10 @@ async def _update_loop(app):
                     return
             else:
                 await set_update(latest)
-        await asyncio.sleep(UPDATE_EVERY)
+        try:
+            await asyncio.wait_for(wake.wait(), UPDATE_EVERY)
+        except asyncio.TimeoutError:
+            pass
 
 
 async def _start_update_checks(app):
@@ -603,6 +622,7 @@ async def plugin_ws_handler(request: web.Request):
                         pass
                 await _send_update(ws)
                 await _broadcast_peers()
+                check_update_soon()
                 continue
             if mtype in chat.TYPES or mtype in chat.SETTINGS_TYPES:
                 await _chat_from_plugin(ws, conn_id, m)

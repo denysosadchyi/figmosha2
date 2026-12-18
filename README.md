@@ -173,8 +173,8 @@ once. You can change each choice later in the settings.
 
 ## How to update
 
-Figmosha updates itself in the background. It checks for a new version every
-6 hours. It installs the new version and restarts by itself, when no task runs.
+Figmosha updates itself in the background. It checks for a new version when
+you start the plugin, and every 6 hours. It installs the new version and restarts by itself, when no task runs.
 
 When the plugin changed too, the chat asks you to restart the plugin one time.
 Click **Restart** on the card in the chat, or run the plugin again
