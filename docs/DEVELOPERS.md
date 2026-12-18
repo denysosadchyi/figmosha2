@@ -14,12 +14,12 @@ Fast enough to feel synchronous: a round trip is ~2 ms over HTTP (~100 ms throug
 
 ## The chat, technical notes
 
-The plugin window can also be a chat with an agent (Claude Code or Codex). The
+The plugin window can also be a chat with an agent (Claude Code, Codex or Antigravity). The
 user guide is in the [README](../README.md#how-to-use). Technical facts:
 
 - The agent can do everything it does in a terminal, and its `figmosha.py`
   calls go to the file the chat belongs to.
-- The bridge runs on your machine. It starts the `claude` CLI (or `codex`) you
+- The bridge runs on your machine. It starts the `claude` CLI (or `codex`, `agy`) you
   already have, with your own login. Figmosha adds no server of its own and no
   extra account.
 - Each file has 1 to 8 chat tabs. A tab has its own conversation per agent. It is saved, and it comes back
@@ -36,7 +36,7 @@ user guide is in the [README](../README.md#how-to-use). Technical facts:
 - The bridge running, as in [Install](#install).
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed, with
   `claude` on the `PATH` of the bridge, and logged in once (`claude`, then
-  `/login`). Or Codex, installed and logged in. The chat uses your own
+  `/login`). Or Codex, or Antigravity (`agy login`), installed and logged in. The chat uses your own
   subscription.
 
 The chat runs Claude with `--dangerously-skip-permissions` (Codex with

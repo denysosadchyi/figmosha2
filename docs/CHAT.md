@@ -1,4 +1,4 @@
-# Chat with an agent (Claude Code or Codex) inside the plugin
+# Chat with an agent (Claude Code, Codex or Antigravity) inside the plugin
 
 Status: built. Tests: `tests/test_chat.py`, `tests/test_providers.py`, `tests/chat_ui.test.js`,
 `tests/chat_dom.test.js` (all run by `pytest -q`).
@@ -25,7 +25,7 @@ language change after the agent has replied also adds a one-time note as the las
 block of the next message ("Reply in English from this message on"), because the resumed
 talk pulls the agent back to its old language. The flag survives a bridge restart
 (`lang_note` in the history file); slash commands do not use it up.
-The same chat can also run on Codex, see Providers.
+The same chat can also run on Codex or Antigravity, see Providers.
 
 Environment for the process:
 
@@ -39,7 +39,7 @@ cwd is `chat.WORKDIR` (default: the repo folder, so AGENTS.md is read).
 
 ## Providers
 
-The bridge looks for two agents on its own computer, once, at the first use. The result is
+The bridge looks for three agents on its own computer, once, at the first use. The result is
 cached until `POST /chat/recheck` (the Check again button) or `chat.reset()`.
 
 - Claude Code: `FIGMOSHA_CLAUDE` (a command line), else `claude` on PATH, else
@@ -50,6 +50,11 @@ cached until `POST /chat/recheck` (the Check again button) or `chat.reset()`.
   the quoted arguments. Its models come from `codex debug models`
   (visibility `list`, by priority), else `~/.codex/models_cache.json`, else the `model`
   of `~/.codex/config.toml`.
+- Antigravity: `FIGMOSHA_AGY`, else `agy` on PATH, else `~/.local/bin/agy`, the Homebrew and
+  npm folders, else `%LOCALAPPDATA%\agy\bin\agy.exe`. Its models come from `agy models`, one per
+  name with its efforts (`gemini-x-high` is model `gemini-x`, effort `high`). The last good list
+  is kept in `models-antigravity.json`. Before the first login there is none: the list is asked
+  again when a message comes.
 
 One setting for all files, in `DATA_DIR/settings.json`: `{provider, model, effort}`.
 The default is the first found provider, its default model (Claude: `opus`; Codex: the
@@ -60,7 +65,7 @@ The settings are read when a turn starts. When the provider or the model differs
 file's last turn, the chat gets a system note: Тепер відповідає Codex. Модель GPT-5.5.
 
 Each provider keeps its own session per file: `sessions.json` (Claude) and
-`sessions-codex.json` (Codex thread ids). `/clear` drops the session of the current provider.
+`sessions-codex.json` (Codex thread ids). Antigravity: `sessions-antigravity.json`. `/clear` drops the session of the current provider.
 
 ### Codex runner
 
@@ -88,10 +93,28 @@ wrapper runs the native binary as a child that a kill of the wrapper alone leave
 Slash commands: only `/clear` (and its aliases). Any other one gets a note: Команда /x працює лише
 з Claude Code. Photos go as `-i` files.
 
+### Antigravity runner
+
+One process per turn, cwd `WORKDIR`, one JSON line on stdin
+(`{"event":"user","message":{"content":...}}`):
+
+    agy --input-format stream-json --output-format stream-json --no-server \
+        --dangerously-skip-permissions --disable-slash-commands \
+        --model <model>-<effort> [--conversation <id>]
+
+There is no system prompt flag, so the first message of a conversation starts with the rules in
+`<chat_rules>`. Photos are file paths at the end of the text; the agent opens them itself.
+`--no-server` keeps the commands in this process tree with the `FIGMOSHA_*` vars.
+Events: `init` (the conversation id is saved), `step_update` (`agent_response` text pieces go out
+as deltas, the DONE step is the message; a `tool` step is an activity line), `result` (the end).
+A result that is not SUCCESS is an error note, cut to 300 characters. `conversation ... not found`
+starts a new conversation, as with Codex. An authentication error says to run `agy login`.
+Stop and slash commands work as with Codex.
+
 ### No agent
 
-With no provider found, a message is stored, then an error note says: Не знайшов Claude Code чи
-Codex на комп'ютері з мостом. Встанови один із них і увійди в нього в терміналі. The chat is not busy.
+With no provider found, a message is stored, then an error note says: Не знайшов Claude Code,
+Codex чи Antigravity на комп'ютері з мостом. Встанови один із них і увійди в нього в терміналі. The chat is not busy.
 The plugin shows the card `#cNoAgent` in place of the composer (in the chat, or in the welcome
 screen): both names, one install command for each, and Check again (`chat-detect`).
 
@@ -137,6 +160,7 @@ Settings (tests override them):
   `commands.json` (Claude's slash commands, one list for all files)
 - `CLAUDE_CMD` — default `["claude"]` (`FIGMOSHA_CLAUDE`)
 - `CODEX_CMD` — default `["codex"]` (`FIGMOSHA_CODEX`)
+- `AGY_CMD` — default `["agy"]` (`FIGMOSHA_AGY`)
 - `settings.json` and `sessions-codex.json` in `DATA_DIR`, see Providers
 - `WORKDIR` — default the repo folder
 - `STOP_GRACE` — seconds to wait after an interrupt before killing the process
@@ -235,7 +259,7 @@ is named; UI tests are checks in `tests/chat_dom.test.js` (function
 
 | State | What the user sees | Test |
 |---|---|---|
-| no `claude` and no `codex` | error note: Не знайшов Claude Code чи Codex ... Встанови один із них. Again on every try. The plugin shows the no agent card. | `test_missing_claude_binary_says_how_to_fix_it`, `test_chat.py::test_missing_claude_binary_is_a_clear_error` |
+| no `claude`, `codex` or `agy` | error note: Не знайшов Claude Code, Codex чи Antigravity ... Встанови один із них. Again on every try. The plugin shows the no agent card. | `test_missing_claude_binary_says_how_to_fix_it`, `test_chat.py::test_missing_claude_binary_is_a_clear_error` |
 | `claude` cannot run (not executable) | error note: Не вдалося запустити Claude Code | `test_claude_that_cannot_run_is_a_clear_error` |
 | Not logged in | one error note: Claude Code не увійшов в акаунт ... виконай /login. No English Claude bubble. | `test_not_logged_in_is_one_clear_line` |
 | Subscription limit used up | error note: Ліміт підписки Claude вичерпано, with the reset time | `test_used_up_subscription_limit_is_explained` |
@@ -319,12 +343,12 @@ label (`h3`) on the left and a native `<select>` on the right (at most 60% of th
 are split by a 1px `--line` divider; a hidden row adds none. Every setting is a dropdown.
 
 Settings page, agent part: three dropdowns after the language, Агент
-(Claude Code, Codex), Модель and Зусилля. A provider that is not found is a disabled option. The
+(Claude Code, Codex, Antigravity), Модель and Зусилля. A provider that is not found is a disabled option. The
 models and the efforts come only from the bridge. A change sends one `chat-settings` over the
 socket (never a `settings` post to code.js); the selected option follows the bridge's `settings`
 event, and a re-render sends nothing and keeps the focus.
 With an older bridge (no `providers` in history) the chat works as before. With provider
-Codex the slash popup shows only `/clear`.
+Codex or Antigravity the slash popup shows only `/clear`.
 
 Two states, switched by the chat icon:
 

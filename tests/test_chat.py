@@ -53,6 +53,9 @@ def chat_env(tmp_path, monkeypatch):
     chat.STOP_GRACE = 1.0
     chat.HISTORY_LIMIT = 300
     monkeypatch.setattr(chat, "CODEX_CMD", ["definitely-not-codex-xyz"], raising=False)  # claude only
+    monkeypatch.setattr(chat, "AGY_CMD", ["definitely-not-agy-xyz"])
+    for k in chat.AGY_MARKERS:
+        monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(chat, "BREW_DIRS", ())      # never the real /opt/homebrew or /usr/local
     for k in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_CI", "CODEX_HOME"):
         monkeypatch.delenv(k, raising=False)       # the default provider must not follow our shell

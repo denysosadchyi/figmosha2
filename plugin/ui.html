@@ -741,7 +741,7 @@ const I18N = {
     agent: "Агент", model: "Модель", effort: "Зусилля", notFound: "Не знайдено на комп'ютері з мостом",
     eff_low: "Низьке", eff_medium: "Середнє", eff_high: "Високе", eff_xhigh: "Дуже високе", eff_max: "Максимум", eff_ultra: "Ультра",
     naTitle: "Потрібен агент",
-    naText: "Чат працює з Claude Code або Codex. Встанови один із них на комп'ютері з мостом.",
+    naText: "Чат працює з Claude Code, Codex або Antigravity. Встанови один із них на комп'ютері з мостом.",
     naLogin: "Потім увійди в нього в терміналі.", naCheck: "Перевірити ще раз", naNone: "Агента ще не знайдено.",
     tabs: "Чати файлу", tabPrev: "Попередні чати", tabNext: "Наступні чати", tabNew: "Новий чат", tabClose: "Закрити чат", tabName: "Назва чату",
     tabFull: "У файлі може бути до {n} чатів. Закрий один, щоб додати новий", tabGone: "Цей чат уже закрито",
@@ -774,7 +774,7 @@ const I18N = {
     agent: "Agent", model: "Model", effort: "Effort", notFound: "Not found on the bridge computer",
     eff_low: "Low", eff_medium: "Medium", eff_high: "High", eff_xhigh: "Extra high", eff_max: "Max", eff_ultra: "Ultra",
     naTitle: "An agent is needed",
-    naText: "The chat works with Claude Code or Codex. Install one of them on the bridge computer.",
+    naText: "The chat works with Claude Code, Codex or Antigravity. Install one of them on the bridge computer.",
     naLogin: "Then log in to it in a terminal.", naCheck: "Check again", naNone: "No agent found yet.",
     tabs: "Chats of this file", tabPrev: "Previous chats", tabNext: "Next chats", tabNew: "New chat", tabClose: "Close the chat", tabName: "Chat name",
     tabFull: "A file can have up to {n} chats. Close one to add a new one", tabGone: "This chat is closed",
@@ -785,9 +785,11 @@ const I18N = {
 };
 let uiLang = "uk";
 let agentName = "Claude";   // the texts name the agent that answers now
+const named = (s) => agentName !== "Claude" && typeof s === "string" ? s.replace(/Claude Code|Claude/g, agentName) : s;
+// A text table of the current language (welcome, onboarding) with the agent's name in it.
+const namedTexts = (all) => JSON.parse(JSON.stringify(all[uiLang] || all.uk), (_, v) => named(v));
 function t(key, vars) {
-  let s = (I18N[uiLang] || I18N.uk)[key];
-  if (agentName !== "Claude" && typeof s === "string") s = s.replace(/Claude Code|Claude/g, agentName);
+  const s = named((I18N[uiLang] || I18N.uk)[key]);
   return vars ? s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] == null ? "" : String(vars[k]))) : s;
 }
 // Texts in the static markup: [selector, attributes ("text" is the content), key].
@@ -1095,7 +1097,8 @@ const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" str
 const QUOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.5 17L4.5 12L9.5 7M4.5 12L14.5 12C16.1667 12 19.5 13 19.5 17"/></svg>';
 const SEND_SVG = $c("cSend").innerHTML;
 const XS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M15 9l-6 6m0-6l6 6"/></svg>';
-const whoName = (m) => !m ? "Claude" : m.from === "me" ? t("you") : m.from === "system" ? t("system") : m.agent === "codex" ? "Codex" : "Claude";
+const AGENT_NAMES = { codex: "Codex", antigravity: "Antigravity" };   // the rest is Claude
+const whoName = (m) => !m ? "Claude" : m.from === "me" ? t("you") : m.from === "system" ? t("system") : AGENT_NAMES[m.agent] || "Claude";
 const hhmm = (s) => new Date(s * 1000).toLocaleTimeString(t("locale"), { hour: "2-digit", minute: "2-digit" });
 const quoteText = (m) => (m.text || "").trim().replace(/\s+/g, " ") || ((m.images || []).length ? t("photo") : "");
 
@@ -1119,7 +1122,7 @@ function toast(text) {
 function stepChat(v, ev) {
   const was = v.chat;
   v.chat = C.reduce(was, ev);
-  if (ev.kind === "history" && agentProvider() === "codex") v.chat = Object.assign({}, v.chat, { commands: was.commands });  // keep the Claude list
+  if (ev.kind === "history" && clearOnly()) v.chat = Object.assign({}, v.chat, { commands: was.commands });  // keep the Claude list
   if (v.chat.busy && !was.busy) v.busySince = ev.kind === "history" && v.chat.activity.length ? v.chat.activity[0].t * 1000 : Date.now();
   if (!v.chat.busy || ev.kind === "history") v.stopping = false;  // fresh history: a stop may not have arrived
 }
@@ -1129,7 +1132,7 @@ function chatEvent(ev, tab) {
   if (ev.kind === "refused") { refusedEvent(ev, tab); return; }
   if (ev.kind === "settings" || ev.kind === "providers") {
     agentEvent(ev); syncAgentName();
-    if (ev.commands && agentProvider() !== "codex") chat = C.reduce(chat, { kind: "commands", commands: ev.commands });
+    if (ev.commands && !clearOnly()) chat = C.reduce(chat, { kind: "commands", commands: ev.commands });
     renderCmds();
     return;
   }
@@ -1400,11 +1403,12 @@ LANG_HOOKS.push(renderTabs);
 // live: the providers came from the bridge on this socket. An offline bridge is not the no agent state.
 let agent = { providers: undefined, settings: null, live: false };
 let recheckWait = false;   // Check again was sent: say so if the answer is still no agent
-const CODEX_COMMANDS = [{ name: "clear", aliases: ["reset", "new"] }];
+const CLEAR_ONLY = [{ name: "clear", aliases: ["reset", "new"] }];
 const agentProvider = () => agent.settings && agent.settings.provider;
+const clearOnly = () => !!AGENT_NAMES[agentProvider()];   // Codex and Antigravity run only /clear
 function syncAgentName() {
-  const n = agentProvider() === "codex" ? "Codex" : "Claude";
-  if (n !== agentName) { agentName = n; applyLang(); }
+  const n = AGENT_NAMES[agentProvider()] || "Claude";
+  if (n !== agentName) { agentName = n; applyLang(); renderChat(); }   // the empty chat names it too
 }
 function agentEvent(ev) {
   if (Array.isArray(ev.providers)) {
@@ -1440,7 +1444,7 @@ function renderAgent() {
   // A re-render rebuilds the card: keep the keyboard focus on Check again.
   const fsel = document.activeElement && document.activeElement.id === "cRecheck" ? "#cRecheck" : null;
   const found = (id) => list.find((x) => x.id === id);
-  fillSelect($c("sAgent"), [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }]
+  fillSelect($c("sAgent"), [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }, { id: "antigravity", name: "Antigravity" }]
     .map((x) => ({ id: x.id, name: (found(x.id) || {}).name || x.name, off: !found(x.id) })), cfg.provider);
   const prov = found(cfg.provider), models = prov ? prov.models || [] : [];
   fillSelect($c("sModel"), models.map((m) => ({ id: m.id, name: m.name || m.id })), cfg.model);
@@ -1460,6 +1464,8 @@ function renderNoAgent() {
   box.innerHTML = `<h3 id="cNoAgentH">${C.esc(t("naTitle"))}</h3><p>${C.esc(t("naText"))}</p>`
     + `<div class="nrow"><b>Claude Code</b><code>npm install -g @anthropic-ai/claude-code</code></div>`
     + `<div class="nrow"><b>Codex</b><code>npm install -g @openai/codex</code></div>`
+    + `<div class="nrow"><b>Antigravity</b><code>${C.esc(/Windows/.test(navigator.userAgent) ? "irm https://antigravity.google/cli/install.ps1 | iex"
+      : "curl -fsSL https://antigravity.google/cli/install.sh | bash")}</code></div>`
     + `<p>${C.esc(t("naLogin"))}</p><button class="nbtn" id="cRecheck" type="button">${C.esc(t("naCheck"))}</button>`;
 }
 LANG_HOOKS.push(renderAgent);
@@ -1474,8 +1480,8 @@ $c("cNoAgent").addEventListener("click", (e) => {
 let cmdList = [], cmdSel = 0, cmdShut = null;   // cmdShut: the text Esc closed the popup on
 function renderCmds() {
   const box = $c("cCmds"), v = cInput.value;
-  // Codex runs only /clear: never the Claude list or its fallback.
-  const list = agentProvider() === "codex" ? CODEX_COMMANDS
+  // Codex and Antigravity run only /clear: never the Claude list or its fallback.
+  const list = clearOnly() ? CLEAR_ONLY
     : chat.commands && chat.commands.length ? chat.commands : C.FALLBACK_COMMANDS;
   const was = cmdList.length;
   cmdList = v.charAt(0) === "/" && cmdShut !== v ? C.matchCommands(list, v) : [];
@@ -2016,7 +2022,7 @@ function dockCompose(inWelcome) {
 // The art, the title and the feature rows. The welcome screen and the empty chat
 // both show them; only the screen gives the title its id.
 function welcomeBody(id) {
-  const W = WELCOME_TEXT[uiLang] || WELCOME_TEXT.uk;
+  const W = namedTexts(WELCOME_TEXT);
   // The empty chat can sit next to the open screen: its art gets its own pattern id.
   const art = id ? WELCOME_ART : WELCOME_ART.replace(/wDots/g, "wDotsE");
   return '<div class="wart">' + art + '</div>'
@@ -2025,7 +2031,7 @@ function welcomeBody(id) {
       + WELCOME_ICONS[r.icon] + '</g></svg></span><span>' + C.esc(r.text) + '</span></li>').join("") + '</ul>';
 }
 function renderWelcome() {
-  const W = WELCOME_TEXT[uiLang] || WELCOME_TEXT.uk;
+  const W = namedTexts(WELCOME_TEXT);
   const had = welcomeEl.contains(cCompose), focused = had && cCompose.contains(document.activeElement) && document.activeElement;
   if (had) dockCompose(false);
   welcomeEl.setAttribute("aria-label", W.label);
@@ -2156,7 +2162,7 @@ const onboardEl = $c("onboard");
 let onboardShown = false;  // shown on this run: the welcome stays closed
 let onStep = 0;
 function renderOnboard() {
-  const T = ONBOARD_TEXT[uiLang] || ONBOARD_TEXT.uk;
+  const T = namedTexts(ONBOARD_TEXT);
   // A language switch rebuilds the screen: keep the focus on the same control.
   const a = document.activeElement;
   let keep = null;
@@ -2188,7 +2194,7 @@ function renderOnboard() {
 }
 // Shows the current step. dir: 1 forward, -1 back (the step animates in), 0 none.
 function syncOnboard(dir) {
-  const T = ONBOARD_TEXT[uiLang] || ONBOARD_TEXT.uk;
+  const T = namedTexts(ONBOARD_TEXT);
   onboardEl.querySelectorAll(".ostep").forEach((el, i) => {
     el.hidden = i !== onStep;
     el.classList.toggle("oin", i === onStep && dir !== 0);

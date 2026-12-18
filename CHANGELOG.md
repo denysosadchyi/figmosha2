@@ -10,6 +10,23 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.8.0] — 2026-12-18
+
+### Added
+
+- **Antigravity in the chat.** The third agent, next to Claude Code and Codex.
+  Install the Antigravity CLI on the bridge computer and run `agy login` once,
+  then pick Antigravity in the plugin settings. It has its own models and its
+  own session in each chat tab. Photos, buttons, Stop and `/clear` work. It
+  runs with bypass permissions, like the other two, so it does not ask for
+  access. When it is not logged in, the chat says what to run.
+- `FIGMOSHA_AGY` overrides the command, like `FIGMOSHA_CLAUDE`.
+
+### Fixed
+
+- The welcome screen, the empty chat and the onboarding name the agent you
+  picked. They always said Claude.
+
 ## [2.7.6] — 2026-12-18
 
 Replaces 2.7.5, whose tag still carried the version number 2.7.4.

@@ -1,7 +1,8 @@
-"""Chat providers: Claude Code or Codex, and the model and effort, from the settings.
+"""Chat providers: Claude Code, Codex or Antigravity, and the model and effort, from the settings.
 
 Written before the code (TDD). Nothing here starts a real agent: chat.CLAUDE_CMD
-points at tests/fake_claude.py and chat.CODEX_CMD at tests/fake_codex.py.
+points at tests/fake_claude.py, chat.CODEX_CMD at tests/fake_codex.py and, in the Antigravity
+tests only, chat.AGY_CMD at tests/fake_agy.py (docs/CHAT.md has its contract).
 
     pytest -q tests/test_providers.py
 
@@ -73,7 +74,7 @@ chat.py module
                      efforts = supported_reasoning_levels[].effort.
                      Model item: {id, name, efforts: [str], default_effort}.
     TEXTS keys (uk, en): "switched" (provider=<provider name>, model=<model name>),
-                     "no_provider", "codex_refused" (cmd=<name>); "locked" now points to the
+                     "no_provider", "agent_refused" (cmd=<name>); "locked" now points to the
                      settings; "lost" no longer names Claude (it is shown for Codex too).
                      No dashes, no quotes.
 
@@ -122,7 +123,7 @@ Sessions and turns
         Stop: terminate, kill after STOP_GRACE (the process is gone after it); the turn ends
         with no chat line. SESSIONS[doc].busy works for codex as for claude.
         Slash: /clear (/reset, /new) drops the codex thread of that file; /model, /effort, /fast get
-        "locked"; terminal ones get "terminal"; any other command gets "codex_refused" and is not sent.
+        "locked"; terminal ones get "terminal"; any other command gets "agent_refused" and is not sent.
     No provider at all: providers [], a send stores my message and adds an error note
     tr(lang, "no_provider"); nothing is started.
 """
@@ -1218,7 +1219,7 @@ def test_codex_refuses_other_commands(chat_env, cmd):
             await send(c, "dA", cmd)
             h = await idle_with_system(c, "dA", 1)
             name = cmd[1:].split()[0]
-            assert h["messages"][-1]["text"] == chat.tr("uk", "codex_refused", cmd=name)
+            assert h["messages"][-1]["text"] == chat.tr("uk", "agent_refused", cmd=name, agent="Codex")
             assert not h["messages"][-1].get("error") and h["busy"] is False
         assert codex_starts(chat_env) == []
     run(go())
@@ -1238,17 +1239,241 @@ def test_model_commands_point_to_the_settings_on_both_providers(chat_env, cmd):
     run(go())
 
 
+# ─── Antigravity: one agy process per turn ────────────────────────────────
+
+FAKE_AGY = Path(__file__).resolve().parent / "fake_agy.py"
+
+
+@pytest.fixture
+def agy(prov_env, monkeypatch):
+    """The fake agy, signed in, beside the fake claude and codex."""
+    login = prov_env / "agy-login"
+    login.write_text("", encoding="utf-8")
+    monkeypatch.setattr(chat, "AGY_CMD", [sys.executable, str(FAKE_AGY)])
+    monkeypatch.setenv("FAKE_AGY_LOG", str(prov_env / "agy.jsonl"))
+    monkeypatch.setenv("FAKE_AGY_LOGIN", str(login))
+    chat.reset()
+    return prov_env
+
+
+def agy_log(tmp_path):
+    f = tmp_path / "agy.jsonl"
+    return [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
+
+
+def agy_starts(tmp_path):
+    return [r for r in agy_log(tmp_path) if r.get("start")]
+
+
+async def use_agy(c, **extra):
+    status, out = await set_settings(c, provider="antigravity", **extra)
+    assert status == 200, out
+    return out
+
+
+def test_agy_is_found_on_the_path_at_home_and_in_the_windows_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "AGY_CMD", ["agy"])
+    env = {"PATH": str(tmp_path / "empty"), "LOCALAPPDATA": str(tmp_path / "Local")}
+    assert chat.find_agy(env=env, home=tmp_path / "h") is None
+    win = exe(tmp_path / "Local" / "agy" / "bin" / "agy.exe")
+    assert chat.find_agy(env=env, home=tmp_path / "h") == [str(win)]
+    local = exe(tmp_path / "h" / ".local" / "bin" / "agy")
+    assert chat.find_agy(env=env, home=tmp_path / "h") == [str(local)]
+
+
+def test_agy_is_the_third_provider_with_models_grouped_by_effort(agy):
+    async def go():
+        async with bridge_client() as c:
+            st = await use_agy(c)
+            assert [p["id"] for p in st["providers"]] == ["claude", "codex", "antigravity"]
+            models = {m["id"]: m for m in st["models"]["antigravity"]}
+            assert list(models) == ["neon", "orchestrator", "carbon"]
+            assert models["neon"]["name"] == "Neon" and models["neon"]["efforts"] == ["low", "medium", "high"]
+            assert models["orchestrator"]["name"] == "Orchestrator (Carbon)"
+            assert models["orchestrator"]["efforts"] == []
+            assert models["carbon"]["efforts"] == ["low", "high"]
+            assert (st["settings"]["model"], st["settings"]["effort"]) == ("neon", "medium")
+            # A model without a medium effort takes one it has.
+            assert (await set_settings(c, model="carbon"))[1]["settings"]["effort"] in ("low", "high")
+    run(go())
+
+
+def test_agy_models_fall_back_to_the_last_list_that_worked(agy, monkeypatch):
+    argv = chat.find_agy()
+    good = chat._agy_models(argv)
+    (agy / "agy-login").unlink()
+    assert good and chat._agy_models(argv) == good
+    (chat.DATA_DIR / "models-antigravity.json").unlink()
+    assert chat._agy_models(argv) == []
+
+
+def test_a_bridge_started_by_antigravity_defaults_to_it(agy, monkeypatch):
+    monkeypatch.setenv("ANTIGRAVITY_AGENT", "1")
+
+    async def go():
+        async with bridge_client() as c:
+            assert (await get_settings(c))[1]["settings"]["provider"] == "antigravity"
+    run(go())
+
+
+def test_agy_first_message_carries_the_rules_and_the_next_one_resumes(agy, monkeypatch):
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "outer")
+
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA") as t:
+                await use_agy(c, model="neon", effort="high")
+                await send(c, "dA", "say Готово\\n```actions\\nДалі\\nСтоп\\n```")
+                h = await idle_with(c, "dA", 1)
+                last = h["messages"][-1]
+                assert (last["text"], last["actions"], last["agent"]) == ("Готово", ["Далі", "Стоп"], "antigravity")
+                assert "delta" in t.kinds()
+                await set_settings(c, model="orchestrator")
+                await send(c, "dA", "say друга")
+                h = await idle_with(c, "dA", 2)
+        one, two = agy_starts(agy)
+        assert "figmosha.py" in one["text"] and "figmosha.py" not in two["text"]
+        assert one["model"] == "neon-high" and two["model"] == "orchestrator"
+        assert one["conversation"] is None and two["conversation"] == h["session"]
+        assert "--dangerously-skip-permissions" in one["argv"]
+        assert one["cwd"] == str(chat.WORKDIR)
+        assert one["env"]["FIGMOSHA_TARGET"] == "dA" and one["env"]["FIGMOSHA_AGENT"].startswith("chat")
+        assert one["env"]["ANTIGRAVITY_CONVERSATION_ID"] is None
+        assert chat._sessions("antigravity") == {"dA": h["session"]}
+    run(go())
+
+
+def test_agy_shows_tools_and_a_reply_that_came_only_in_the_result(agy):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA") as t:
+                await use_agy(c)
+                await send(c, "dA", "tool")
+                h = await idle_with(c, "dA", 1)
+                assert [m["text"] for m in h["messages"]] == ["tool", "done"]
+                lines = [e["text"] for e in t.events if e["kind"] == "activity"]
+                assert lines == ["ls -la", "read_file pic.png"]
+            await send(c, "dA", "quiet лише тут")
+            h = await idle_with(c, "dA", 2)
+            assert h["messages"][-1]["text"] == "лише тут"
+    run(go())
+
+
+def test_agy_gets_photos_as_paths(agy):
+    async def go():
+        async with bridge_client() as c:
+            await use_agy(c)
+            await send(c, "dA", "глянь", images=[f"data:image/png;base64,{PNG}"] * 2)
+            await idle_with(c, "dA", 1)
+        paths = agy_starts(agy)[0]["text"].splitlines()[-2:]
+        assert len(set(paths)) == 2 and all(Path(p).is_file() for p in paths)
+    run(go())
+
+
+@pytest.mark.parametrize("word", ["fail", "crash"])
+def test_agy_failures_are_reported_short_and_the_next_message_resumes(agy, word):
+    async def go():
+        async with bridge_client() as c:
+            await use_agy(c)
+            await send(c, "dA", "say a")
+            conv = (await idle_with(c, "dA", 1))["session"]
+            await send(c, "dA", word)
+            h = await errored(c, "dA")
+            note = errors(h)[-1]["text"]
+            assert "Antigravity" in note and len(note) < 400
+            assert ("boom" in note) == (word == "crash")
+            await send(c, "dA", "say b")
+            await idle_with(c, "dA", 2)
+            assert agy_starts(agy)[-1]["conversation"] == conv
+    run(go())
+
+
+def test_agy_lost_conversation_starts_a_new_one_and_answers(agy):
+    async def go():
+        chat._save_session_id("dA", "gone-1", "antigravity")
+        async with bridge_client() as c:
+            await use_agy(c)
+            await send(c, "dA", "say привіт")
+            h = await idle_with(c, "dA", 1)
+            assert h["messages"][-1]["text"] == "привіт" and errors(h) == []
+            assert [m["text"] for m in system(h)] == [chat.tr("uk", "lost")]
+        assert chat._sessions("antigravity")["dA"] == h["session"] != "gone-1"
+    run(go())
+
+
+def test_agy_stop_ends_the_turn_without_a_chat_line(agy):
+    async def go():
+        async with bridge_client() as c:
+            async with Tab(c, "dA") as t:
+                await use_agy(c)
+                await send(c, "dA", "slow")
+                await until(lambda: any(e["kind"] == "activity" for e in t.events), what="command started")
+                await c.post("/chat/stop", json={"doc": "dA"})
+                await until(lambda: not chat.SESSIONS["dA"].busy, what="idle after stop")
+                h = await history(c, "dA")
+                assert [m["text"] for m in h["messages"]] == ["slow"]
+            await send(c, "dA", "say still here")
+            h = await idle_with(c, "dA", 1)
+            assert h["messages"][-1]["text"] == "still here"
+            assert agy_starts(agy)[-1]["conversation"] == h["session"]
+    run(go())
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_agy_without_a_login_says_how_to_log_in_and_works_after_it(agy, known):
+    login = agy / "agy-login"
+    if known:                       # the models are cached from before, the login has run out
+        chat._agy_models(chat.find_agy())
+    login.unlink()
+
+    async def go():
+        async with bridge_client() as c:
+            await use_agy(c)
+            await send(c, "dA", "say a")
+            h = await errored(c, "dA")
+            assert [m["text"] for m in errors(h)] == [chat.tr("uk", "agy_login")] and h["busy"] is False
+            assert all("None" not in m["text"] for m in h["messages"])
+            login.write_text("", encoding="utf-8")
+            await send(c, "dA", "say b")
+            h = await idle_with(c, "dA", 1)
+            assert h["messages"][-1]["text"] == "b"
+            assert (await get_settings(c))[1]["settings"]["model"] == "neon"
+    run(go())
+
+
+def test_agy_clear_drops_its_conversation_and_other_commands_are_refused(agy):
+    async def go():
+        async with bridge_client() as c:
+            await use_agy(c)
+            await send(c, "dA", "say a")
+            await idle_with(c, "dA", 1)
+            await send(c, "dA", "/compact")
+            h = await idle_with_system(c, "dA", 1)
+            assert system(h)[-1]["text"] == chat.tr("uk", "agent_refused", cmd="compact", agent="Antigravity")
+            assert [x["name"] for x in h["commands"]] == ["clear"]
+            await send(c, "dA", "/clear")
+            h = await idle_with_system(c, "dA", 2)
+            assert "Antigravity" in system(h)[-1]["text"] and h["session"] is None
+            await send(c, "dA", "say b")
+            await idle_with(c, "dA", 2)
+        assert [x["conversation"] for x in agy_starts(agy)] == [None, None]
+    run(go())
+
+
 # ─── texts ────────────────────────────────────────────────────────────────
 
 def test_new_texts_are_plain_in_both_languages():
-    kw = {"provider": "Codex", "model": "GPT Sol", "cmd": "compact"}
-    for key in ("switched", "no_provider", "codex_refused", "locked", "lost"):
+    kw = {"provider": "Codex", "agent": "Codex", "model": "GPT Sol", "cmd": "compact", "code": 1,
+          "tail": "", "e": ""}
+    for key in ("switched", "no_provider", "agent_refused", "locked", "lost", "agent_died", "agent_error",
+                "agent_no_start", "agy_login"):
         uk, en = chat.tr("uk", key, **kw), chat.tr("en", key, **kw)
         assert re.search(r"[А-Яа-яІіЇїЄєҐґ]", uk), key
         assert not re.search(r"[А-Яа-яІіЇїЄєҐґ]", en), key
         assert not DASHES_QUOTES.search(uk.replace("/compact", "")), key
         assert not DASHES_QUOTES.search(en.replace("/compact", "")), key
     assert "Claude" in chat.tr("en", "no_provider") and "Codex" in chat.tr("en", "no_provider")
+    assert "Antigravity" in chat.tr("en", "no_provider") and "agy login" in chat.tr("uk", "agy_login")
     assert "settings" in chat.tr("en", "locked", cmd="model").lower()
     assert "налаштуван" in chat.tr("uk", "locked", cmd="model").lower()
     assert "Claude" not in chat.tr("en", "lost") + chat.tr("uk", "lost")   # shown for Codex too

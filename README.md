@@ -1,11 +1,11 @@
 # Figmosha
 
 Figmosha puts an AI chat inside Figma. You write what you want in plain words.
-Claude Code or Codex does the work in your open file, and you see the result on
+Claude Code, Codex or Antigravity does the work in your open file, and you see the result on
 the canvas.
 
 Figmosha is a small Figma plugin and a small program on your computer. It uses
-your own Claude Code or Codex login. It adds no new account.
+your own Claude Code, Codex or Antigravity login. It adds no new account.
 
 <img width="760" alt="The Figmosha chat in Figma. Claude answers with a table of eight frames and their sizes, a short note under the table and two buttons, A and B, with next steps." src="docs/img/chat.png" />
 
@@ -40,7 +40,7 @@ back when you open the plugin again.
 
 - **Figma Desktop.** The browser version of Figma cannot run this plugin.
   [Download Figma Desktop](https://www.figma.com/downloads/).
-- **Claude Code or Codex.** Install one of them and log in to it once in a
+- **Claude Code, Codex or Antigravity.** Install one of them and log in to it once in a
   terminal. Figmosha uses your own subscription.
 - **Python 3.10 or newer.**
 - **A computer with macOS, Windows or Linux.**
@@ -138,7 +138,7 @@ Click the gear icon next to the chat icon to open the settings.
 - **Theme:** Like Figma, Light or Dark. Like Figma uses the same theme as Figma.
 - **Language:** English or Українська (Ukrainian). The plugin texts change at
   once. The agent answers in this language from your next message.
-- **Agent:** Claude Code or Codex. You can select only an agent that is
+- **Agent:** Claude Code, Codex or Antigravity. You can select only an agent that is
   installed on your computer.
 - **Model:** the models of the selected agent.
 - **Effort:** how hard the agent thinks. More effort is slower. The default is
@@ -188,8 +188,8 @@ again, as in [Install](#install) step 3.
 | What you see | What to do |
 |---|---|
 | The status icon stays grey, or the plugin says Reconnecting | Figmosha is not running on your computer. Start it: `bash start-bridge.sh` on macOS or Linux, `.\start-bridge.ps1` on Windows. The plugin connects again in about 2 seconds. |
-| The chat says no agent was found | Install Claude Code or Codex. Log in to it once in a terminal. Then click **Check again** in the chat. |
-| The chat says the agent is not logged in | Open a terminal. Type `claude`, then `/login`. For Codex, type `codex` and log in. |
+| The chat says no agent was found | Install Claude Code, Codex or Antigravity. Log in to it once in a terminal. Then click **Check again** in the chat. |
+| The chat says the agent is not logged in | Open a terminal. Type `claude`, then `/login`. For Codex, type `codex` and log in. For Antigravity, run `agy login`. |
 | The chat says the subscription limit is used up | Wait until the time in the message. Or select another agent or model in the settings. |
 | The bar says New version: re-run plugin (Перезапусти плагін) | Run the plugin again (**⌘⌥P** or **Ctrl+Alt+P**), or click **Restart** on the banner in the chat. |
 | Figma cannot import the plugin | Use Figma Desktop, not Figma in the browser. |

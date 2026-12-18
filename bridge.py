@@ -101,7 +101,7 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.7.6"
+VERSION = "2.8.0"
 REPO = "denysosadchyi/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
 UPDATE_MIN_GAP = 10 * 60     # seconds: a plugin start checks again only after this long
@@ -1194,7 +1194,7 @@ async def root_handler(request: web.Request) -> web.Response:
             "POST /chat/stop": "{doc, tab?} -> interrupt the agent in that chat",
             "GET /chat/settings": "{ok, providers, settings: {provider, model, effort}, models}",
             "POST /chat/settings": "{provider?, model?, effort?} -> the same shape, or 400",
-            "POST /chat/recheck": "look for Claude Code and Codex again -> the same shape",
+            "POST /chat/recheck": "look for the agents again -> the same shape",
         },
     })
 

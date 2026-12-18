@@ -320,8 +320,9 @@ Setup, once: `python -m venv venv`, then `pip install -r requirements.txt` with 
 `requirements-dev.txt`.
 
 The plugin chat needs an agent on the bridge computer: Claude Code (`npm install -g
-@anthropic-ai/claude-code`) or Codex (`npm install -g @openai/codex`), logged in once in a terminal.
-The bridge finds them by itself (`FIGMOSHA_CLAUDE` / `FIGMOSHA_CODEX` override the command);
+@anthropic-ai/claude-code`) or Codex (`npm install -g @openai/codex`)
+or Antigravity (`agy`, https://antigravity.google/cli/install.sh), logged in once in a terminal.
+The bridge finds them by itself (`FIGMOSHA_CLAUDE` / `FIGMOSHA_CODEX` / `FIGMOSHA_AGY` override the command);
 the provider, the model and the effort are picked in the plugin settings (docs/CHAT.md, Providers).
 
 **macOS / Linux / WSL**

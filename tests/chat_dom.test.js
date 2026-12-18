@@ -1729,7 +1729,7 @@ async function agentSettings() {
   const p = await open({ agents: { providers: [CLAUDE], settings: DEF } });
   const a = agentUi(p);
   p.$("#setbtn").click();
-  check("both providers are offered", a.ids("provider").sort(), ["claude", "codex"]);
+  check("every provider is offered", a.ids("provider").sort(), ["antigravity", "claude", "codex"]);
   check("only the detected one can be picked", a.on("provider"), ["claude"]);
   truthy("each setting is a select", ["provider", "model", "effort"].every((k) => a.sel(k) && a.sel(k).tagName === "SELECT"));
   truthy("each select is named by its heading", ["provider", "model", "effort"].every((k) => {
@@ -1801,8 +1801,8 @@ async function noAgent() {
   const card = () => p.$("#cNoAgent");
   check("no agent: the composer is hidden", visible(p.$("#cCompose")), false);
   truthy("no agent: the card is shown", visible(card()));
-  truthy("the card names both agents", card() && card().textContent.includes("Claude Code") && card().textContent.includes("Codex"));
-  check("one install command for each", !!card() && card().querySelectorAll("code").length >= 2, true);
+  truthy("the card names every agent", card() && ["Claude Code", "Codex", "Antigravity"].every((n) => card().textContent.includes(n)));
+  check("one install command for each", !!card() && card().querySelectorAll("code").length >= 3, true);
   truthy("the card has Check again", visible(p.$("#cRecheck")) && card().contains(p.$("#cRecheck")));
 
   tap(p.$("#cRecheck"));
@@ -1813,7 +1813,7 @@ async function noAgent() {
   check("Check again works more than once", p.sentOf("chat-detect").length, 2);
 
   p.$("#setbtn").click();
-  check("no agent: no provider can be picked", [agentUi(p).ids("provider").length, agentUi(p).on("provider")], [2, []]);
+  check("no agent: no provider can be picked", [agentUi(p).ids("provider").length, agentUi(p).on("provider")], [3, []]);
   p.$("#sBack").click();
 
   p.push(PROV([CODEX], { provider: "codex", model: "gpt-5.6-sol", effort: "medium" })); await wait();
@@ -1913,6 +1913,21 @@ async function codexSlash() {
   q.push(PROV([CLAUDE, CODEX], DEF, { commands: claudeCmds })); await wait();
   q.type("/co");
   check("back to Claude: its commands again", names(q), ["compact", "context"]);
+  q.type("");
+  const AGY = { id: "antigravity", name: "Antigravity", model: "neon", models: [{ id: "neon", name: "Neon", efforts: ["low"] }] };
+  q.push(PROV([CLAUDE, AGY], { provider: "antigravity", model: "neon", effort: "low" })); await wait();
+  q.type("/");
+  check("Antigravity: only clear", names(q), ["clear"]);
+  q.type("");
+  truthy("the texts name Antigravity", q.$("#chatbtn").title.includes("Antigravity"));
+  const hello = () => ["#cMsgs", "#welcome", "#onboard"].map((s) => ["Claude", "Codex", "Antigravity"].filter((n) => q.$(s).textContent.includes(n)));
+  check("the empty chat, the welcome and the onboarding name Antigravity", hello(), [["Antigravity"], ["Antigravity"], ["Antigravity"]]);
+  q.push(PROV([CLAUDE, CODEX], CODEX_ON)); await wait();
+  check("they follow a switch of the agent", hello(), [["Codex"], ["Codex"], ["Codex"]]);
+  q.push(PROV([CLAUDE, CODEX], DEF)); await wait();
+  check("and go back to Claude", hello(), [["Claude"], ["Claude"], ["Claude"]]);
+  q.push({ kind: "message", message: { id: "ag1", t: 1, from: "me", text: "ok", quote: { id: "x", from: "claude", agent: "antigravity", text: "a" } } }); await wait();
+  truthy("a quote of its reply is signed", q.$("#cMsgs .mq b").textContent === "Antigravity");
   check("no script errors", [...p.errors, ...q.errors], []);
   q.close();
 }

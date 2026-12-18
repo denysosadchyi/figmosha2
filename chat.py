@@ -1,6 +1,6 @@
 """Chat with an agent inside the Figma plugin: one session per chat tab and provider.
 
-The agent is Claude Code or Codex, picked on the plugin settings page with the
+The agent is Claude Code, Codex or Antigravity, picked on the plugin settings page with the
 model and the effort (DATA_DIR/settings.json, one for the whole bridge).
 
 A Figma file (the plugin's docSig) has 1 to MAX_TABS chat tabs. They run in parallel.
@@ -15,6 +15,12 @@ Codex runs one process per turn and prints JSON lines:
     codex exec [resume] [-i <photo>]... --json --skip-git-repo-check \
           --dangerously-bypass-approvals-and-sandbox -m <model> \
           -c model_reasoning_effort=<effort> -c developer_instructions=<str> [<thread_id>] -
+
+Antigravity also runs one process per turn, with JSON lines both ways:
+
+    agy --input-format stream-json --output-format stream-json --no-server \
+        --dangerously-skip-permissions --disable-slash-commands \
+        [--model <model>-<effort>] [--conversation <id>]
 
 The plugin window is only a view of that session. Messages, the session id and
 pasted images live in DATA_DIR, so a bridge restart resumes the same session.
@@ -42,6 +48,7 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("FIGMOSHA_CHAT_DIR") or (Path.home() / ".figmosha" / "chat"))
 CLAUDE_CMD = (os.environ.get("FIGMOSHA_CLAUDE") or "claude").split()
 CODEX_CMD = (os.environ.get("FIGMOSHA_CODEX") or "codex").split()
+AGY_CMD = (os.environ.get("FIGMOSHA_AGY") or "agy").split()
 WORKDIR = HERE
 STOP_GRACE = 5.0       # seconds an interrupted turn gets before the process is killed
 HISTORY_LIMIT = 500    # messages kept per tab
@@ -85,8 +92,8 @@ TERMINAL_COMMANDS = {
 }
 # The model and the effort come from the plugin settings, so these are refused.
 LOCKED_COMMANDS = {"model", "effort", "fast"}
-# Codex in exec mode has no slash commands: the bridge does /clear, the rest is refused.
-CODEX_COMMANDS = [{"name": "clear", "description": "", "hint": "", "aliases": ["reset", "new"]}]
+# Codex and Antigravity take no slash commands here: the bridge does /clear, the rest is refused.
+CLEAR_ONLY = [{"name": "clear", "description": "", "hint": "", "aliases": ["reset", "new"]}]
 # Shown before Claude has started once and told us its list (system/init).
 FALLBACK_COMMANDS = [
     {"name": "clear", "aliases": ["reset", "new"]},
@@ -136,12 +143,15 @@ TEXTS = {
         "terminal": "Команда /{cmd} працює лише в терміналі. Тут її не запустити.",
         "locked": "Команда /{cmd} тут вимкнена. Модель і зусилля вибери в налаштуваннях.",
         "switched": "Тепер відповідає {provider}. Модель {model}.",
-        "no_provider": "Не знайшов Claude Code чи Codex на комп'ютері з мостом. "
+        "no_provider": "Не знайшов Claude Code, Codex чи Antigravity на комп'ютері з мостом. "
                        "Встанови один із них і увійди в нього в терміналі.",
-        "codex_refused": "Команда /{cmd} працює лише з Claude Code. У Codex її немає.",
-        "codex_died": "Codex зупинився (код {code}). {tail}",
-        "codex_error": "Codex повернув помилку.",
-        "codex_no_start": "Не вдалося запустити Codex: {e}",
+        "agent_refused": "Команда /{cmd} працює лише з Claude Code. У {agent} її немає.",
+        "agent_died": "{agent} зупинився (код {code}). {tail}",
+        "agent_error": "{agent} повернув помилку.",
+        "agy_login": "Antigravity не увійшов в акаунт. Відкрий термінал на комп'ютері з мостом "
+                     "і виконай agy login. Потім надішли повідомлення ще раз.",
+        "agy_photos": "Фото від дизайнера лежать у файлах. Відкрий їх інструментом перегляду файлів:",
+        "agent_no_start": "Не вдалося запустити {agent}: {e}",
         "unknown": "Команди /{cmd} немає. Набери / і вибери команду зі списку.",
         "question": "Питання {n}. {q}",
         "answer_to": "[Відповідь на твоє питання: {q}]\n",
@@ -167,12 +177,15 @@ TEXTS = {
         "terminal": "The /{cmd} command only works in the terminal. You cannot run it here.",
         "locked": "The /{cmd} command is off here. Pick the model and the effort in the settings.",
         "switched": "Now {provider} answers. The model is {model}.",
-        "no_provider": "Claude Code or Codex is not found on the bridge computer. "
+        "no_provider": "Claude Code, Codex or Antigravity is not found on the bridge computer. "
                        "Install one of them and log in to it in a terminal.",
-        "codex_refused": "The /{cmd} command only works with Claude Code. Codex does not have it.",
-        "codex_died": "Codex stopped (code {code}). {tail}",
-        "codex_error": "Codex returned an error.",
-        "codex_no_start": "Could not start Codex: {e}",
+        "agent_refused": "The /{cmd} command only works with Claude Code. {agent} does not have it.",
+        "agent_died": "{agent} stopped (code {code}). {tail}",
+        "agent_error": "{agent} returned an error.",
+        "agy_login": "Antigravity is not logged in. Open a terminal on the bridge computer "
+                     "and run agy login. Then send the message again.",
+        "agy_photos": "The designer's photos are in files. Open them with your file viewing tool:",
+        "agent_no_start": "Could not start {agent}: {e}",
         "unknown": "There is no /{cmd} command. Type / and pick a command from the list.",
         "question": "Question {n}. {q}",
         "answer_to": "[Answer to your question: {q}]\n",
@@ -291,7 +304,7 @@ def _read_json(path, default):
 
 
 def _sessions_file(provider="claude"):
-    """claude keeps the old sessions.json; codex keeps its thread ids in sessions-codex.json."""
+    """claude keeps the old sessions.json; the others use sessions-<provider>.json."""
     return DATA_DIR / ("sessions.json" if provider == "claude" else f"sessions-{provider}.json")
 
 
@@ -374,10 +387,10 @@ def _is_known(name, cmds):
                for c in cmds)
 
 
-# ─── providers: Claude Code or Codex ──────────────────────────────────────
+# ─── providers: Claude Code, Codex, Antigravity ───────────────────────────
 
-PROVIDER_NAMES = {"claude": "Claude Code", "codex": "Codex"}
-PROVIDER_IDS = ("claude", "codex")
+PROVIDER_NAMES = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
+PROVIDER_IDS = ("claude", "codex", "antigravity")
 CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 CLAUDE_MODELS = [
     {"id": "opus", "name": "Opus", "efforts": CLAUDE_EFFORTS, "default_effort": "medium"},
@@ -386,6 +399,13 @@ CLAUDE_MODELS = [
 ]
 DEFAULT_EFFORT = "medium"
 LOST_THREAD = "no rollout found"     # codex exec resume with a thread it does not have
+AGY_LOST = re.compile(r"conversation .*not found", re.I)      # agy --conversation, the same
+AGY_LOGIN = re.compile(r"authentication (failed|required)|not signed in|please sign in|agy login", re.I)
+AGY_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
+# What agy sets for the commands it runs. A bridge started from Antigravity must not pass them on.
+AGY_MARKERS = ("ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_TRAJECTORY_ID",
+               "ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_LS_VERSION", "ANTIGRAVITY_CSRF_TOKEN",
+               "ANTIGRAVITY_SOURCE_METADATA", "ANTIGRAVITY_AGENTAPI_EXE")
 
 
 def _which(cmd, env):
@@ -394,7 +414,7 @@ def _which(cmd, env):
 
 
 def _given(cmd, env):
-    """A command set by FIGMOSHA_CLAUDE / FIGMOSHA_CODEX (or a test): used as is, or None."""
+    """A command set by FIGMOSHA_CLAUDE / FIGMOSHA_CODEX / FIGMOSHA_AGY (or a test): used as is, or None."""
     if cmd and (_which(cmd[0], env) or Path(cmd[0]).is_file()):
         return list(cmd)
     return None
@@ -418,7 +438,7 @@ def _file(p):
 
 def _home_claude(cmd, home=None):
     """The native installer puts claude in ~/.local/bin, which a service's PATH may lack."""
-    names = ("claude.exe", "claude") if cmd == "claude" else (cmd,)
+    names = (cmd,) if cmd == "codex" else (cmd + ".exe", cmd)
     for name in names:
         found = _file((home or Path.home()) / ".local" / "bin" / name)
         if found:
@@ -529,10 +549,22 @@ def _npm_codex(npm, e, env, shim=False):
     return None
 
 
+def find_agy(env=None, home=None):
+    """The argv that runs the Antigravity CLI here, or None."""
+    cmd = list(AGY_CMD)
+    if not cmd or cmd[0] != "agy":
+        return _given(cmd, env)
+    e = os.environ if env is None else env
+    exe = _which("agy", env) or _home_claude("agy", home) or _extra_agent("agy", home)
+    if not exe and e.get("LOCALAPPDATA"):       # the Windows installer's folder
+        exe = _file(Path(e["LOCALAPPDATA"]) / "agy" / "bin" / "agy.exe")
+    return [exe] + cmd[1:] if exe else None
+
+
 def detect_providers(env=None, home=None):
     """The agents found on this computer: [{id, name, path}], Claude Code first."""
     out = []
-    for pid, find in (("claude", find_claude), ("codex", find_codex)):
+    for pid, find in (("claude", find_claude), ("codex", find_codex), ("antigravity", find_agy)):
         argv = find(env=env, home=home)
         if argv:
             out.append({"id": pid, "name": PROVIDER_NAMES[pid], "path": argv[0]})
@@ -598,6 +630,52 @@ def _codex_models(argv):
     return items
 
 
+def _agy_items(text):
+    """`agy models` lines, "<slug>\\t<Name> (<Effort>)", one model item for all efforts of a name.
+    The effort is the end of the slug. A slug without one gives a model with no efforts."""
+    items = {}
+    for line in text.splitlines():
+        slug, tab, name = line.partition("\t")
+        slug, name = slug.strip(), name.strip()
+        if not tab or not NAME_RE.match(slug):
+            continue
+        base, _, effort = slug.rpartition("-")
+        if not base or effort not in AGY_EFFORTS:
+            base, effort = slug, None
+        else:
+            name = re.sub(r"\s*\([^()]*\)$", "", name)
+        item = items.setdefault(base, {"id": base, "name": name or base, "efforts": []})
+        if effort and effort not in item["efforts"]:
+            item["efforts"].append(effort)
+    for m in items.values():
+        m["efforts"].sort(key=AGY_EFFORTS.index)
+        m["default_effort"] = (DEFAULT_EFFORT if DEFAULT_EFFORT in m["efforts"] or not m["efforts"]
+                               else m["efforts"][0])
+    return list(items.values())
+
+
+def _agy_models(argv):
+    """`agy models` (it asks the server), else the list from the last time it worked.
+    Empty before the first login."""
+    import subprocess
+    cache = DATA_DIR / "models-antigravity.json"
+    items = []
+    try:
+        r = subprocess.run(argv + ["models"], capture_output=True, timeout=10, stdin=subprocess.DEVNULL,
+                           cwd=str(WORKDIR), env=_agent_env())
+        items = _agy_items(r.stdout.decode("utf-8", "replace"))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if items:
+        try:
+            _write_json(cache, items)
+        except OSError:
+            pass
+        return items
+    old = _read_json(cache, [])
+    return old if isinstance(old, list) else []
+
+
 def providers():
     """The bridge's copy of detect_providers(): found at first use, again on recheck()."""
     global _FOUND
@@ -606,7 +684,8 @@ def providers():
         models = {}
         for p in found:
             models[p["id"]] = ([dict(m) for m in CLAUDE_MODELS] if p["id"] == "claude"
-                               else _codex_models(find_codex() or list(CODEX_CMD)))
+                               else _codex_models(find_codex() or list(CODEX_CMD)) if p["id"] == "codex"
+                               else _agy_models(find_agy() or list(AGY_CMD)))
         _FOUND = found
         _MODELS.clear()
         _MODELS.update(models)
@@ -630,6 +709,10 @@ def _model(provider, model):
     return next((m for m in models_of(provider) if m["id"] == model), None)
 
 
+def _model_efforts(provider, model):
+    return (_model(provider, model) or {}).get("efforts") or []
+
+
 def model_name(provider, model):
     m = _model(provider, model)
     return m["name"] if m else str(model)
@@ -639,7 +722,7 @@ def _default_model(provider):
     if provider == "claude":
         return "opus"
     listed = [m["id"] for m in models_of(provider)]
-    want = _codex_config_model()
+    want = _codex_config_model() if provider == "codex" else None
     return want if want in listed else (listed[0] if listed else None)
 
 
@@ -663,6 +746,8 @@ def _first_pick(ids):
         return ids[0]
     if os.environ.get("CODEX_THREAD_ID") and "codex" in ids:
         return "codex"
+    if os.environ.get("ANTIGRAVITY_AGENT") and "antigravity" in ids:
+        return "antigravity"
     return "claude" if "claude" in ids else ids[0]
 
 
@@ -730,7 +815,7 @@ def set_settings(body):
     else:
         model = _default_model(prov) if changed else cur["model"]
     if body.get("effort") is not None:
-        if body["effort"] not in _model(prov, model)["efforts"]:
+        if body["effort"] not in (_model(prov, model) or {"efforts": []})["efforts"]:
             return 400, {"ok": False, "error": f"model {model!r} has no effort {body['effort']!r}"}
         effort = body["effort"]
     else:
@@ -742,13 +827,13 @@ def set_settings(body):
 
 
 def commands_for(provider):
-    return [dict(c) for c in CODEX_COMMANDS] if provider == "codex" else commands()
+    return [dict(c) for c in CLEAR_ONLY] if provider != "claude" else commands()
 
 
 def _agent_env(name="", doc=None, agent="chat"):
     """The bridge env for an agent: no markers of an agent the bridge itself runs in."""
     env = dict(os.environ)
-    for k in ("CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_CI"):
+    for k in ("CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_CI") + AGY_MARKERS:
         env.pop(k, None)
     if doc is not None:
         env.update({"FIGMOSHA_TARGET": doc, "FIGMOSHA_AGENT": agent,
@@ -781,11 +866,12 @@ class Session:
         self.disk_warned = False
         self.session_id = _sessions().get(self.key)            # Claude Code's session
         self.thread_id = _sessions("codex").get(self.key)      # Codex's thread
-        self.cproc = None           # the running codex process (one per turn)
+        self.agy_id = _sessions("antigravity").get(self.key)   # Antigravity's conversation
+        self.cproc = None           # the running codex or agy process (one per turn)
         self.running = None         # the provider of the running turn
         self.want = None            # (model, effort) for Claude, from the settings
         self.proc_key = None        # (lang, model, effort) the claude process was started with
-        self.codex_error = None     # the last error event codex printed in this turn
+        self.agent_error = None     # the last error event codex printed in this turn
         self.picked = False         # the worker took a message and has not finished it
         h = _read_json(self._history_file(), {})
         h = h if isinstance(h, dict) else {}
@@ -838,9 +924,20 @@ class Session:
         prov = st["settings"]["provider"]
         return {"ok": True, "doc": self.doc, "tab": self.tab, "messages": self.messages, "busy": self.busy,
                 "activity": self.activity,
-                "session": self.thread_id if prov == "codex" else self.session_id,
+                "session": self._thread(prov),
                 "commands": commands_for(prov), "lang": self.lang,
                 "providers": st["providers"], "settings": st["settings"], "models": st["models"]}
+
+    def _thread(self, provider):
+        return {"codex": self.thread_id, "antigravity": self.agy_id}.get(provider, self.session_id)
+
+    def _set_thread(self, provider, tid):
+        """Keep (or with None drop) the codex thread or the agy conversation of this file."""
+        if provider == "codex":
+            self.thread_id = tid
+        else:
+            self.agy_id = tid
+        self._remember(tid, provider)
 
     def set_lang(self, lang):
         """The plugin's language setting. Anything but uk or en is ignored."""
@@ -1041,14 +1138,13 @@ class Session:
 
     async def _new_session(self, provider="claude"):
         """/clear: forget that provider's session (and end Claude). The chat history stays."""
-        if provider == "codex":
-            self.thread_id = None
-            self._remember(None, "codex")
+        if provider != "claude":
+            self._set_thread(provider, None)
         else:
             await self._close_proc()
             self.session_id = None
             self._remember(None)
-        await self.add("system", self.t("cleared", agent="Codex" if provider == "codex" else "Claude"))
+        await self.add("system", self.t("cleared", agent="Claude" if provider == "claude" else PROVIDER_NAMES[provider]))
 
     async def _close_proc(self):
         """End the process gently and wait for its reader. The session id stays."""
@@ -1112,9 +1208,8 @@ class Session:
 
     async def _forget_session(self):
         """--resume found nothing: end that process and start the next one fresh."""
-        if self.running == "codex":
-            self.thread_id = None
-            self._remember(None, "codex")
+        if self.running != "claude":
+            self._set_thread(self.running, None)
             return
         proc = self.proc
         if proc is not None and proc.returncode is None:
@@ -1135,12 +1230,25 @@ class Session:
         """One turn on the provider of the settings at the time the turn starts."""
         prov, model = cfg["provider"], cfg["model"]
         self.running = prov
-        if prov == "codex":
+        if prov != "claude":
             if self.proc is not None:      # Claude waits idle; --resume brings it back later
                 await self._close_proc()
-            return await self._codex_turn(job, model, cfg["effort"])
+            return await self._one_shot_turn(job, model, cfg["effort"])
         self.want = (model, cfg["effort"])
         return await self._turn(job.content)
+
+    async def _turn_settings(self):
+        """settings() for the turn that starts. Antigravity lists its models only after a login:
+        with none known, ask again. Still none: None (say how to log in)."""
+        cfg = settings()
+        if cfg["provider"] != "antigravity" or cfg["model"]:
+            return cfg
+        items = await asyncio.to_thread(_agy_models, find_agy() or list(AGY_CMD))
+        if not items:
+            return None
+        _MODELS["antigravity"] = items
+        await broadcast_settings()
+        return settings()
 
     async def _note_switch(self, cfg):
         now = (cfg["provider"], cfg["model"])
@@ -1168,10 +1276,14 @@ class Session:
             if not providers():
                 error = self.t("no_provider")
             else:
-                cfg = settings()
-                if not self.stopping:
+                cfg = await self._turn_settings()
+                error = None
+                if cfg is None:
+                    error = self.t("agy_login")
+                elif not self.stopping:
                     await self._note_switch(cfg)
-                error = None if self.stopping else await self._agent_turn(job, cfg)
+                    if not self.stopping:
+                        error = await self._agent_turn(job, cfg)
                 if self.lost and not self.stopping:
                     await self._forget_session()
                     await self.add("system", self.t("lost"))
@@ -1205,8 +1317,8 @@ class Session:
             return
         if turn.done() or not self.sent:   # not sent yet: the worker skips it
             return
-        if self.running == "codex":        # one process per turn: end it
-            await self._stop_codex(turn)
+        if self.running != "claude":       # one process per turn: end it
+            await self._stop_one_shot(turn)
             return
         try:
             await self._write({"type": "control_request", "request_id": uuid.uuid4().hex,
@@ -1227,7 +1339,7 @@ class Session:
             except asyncio.TimeoutError:
                 self._end_turn(None)
 
-    # ── codex: one process per turn ──
+    # ── codex and antigravity: one process per turn ──
 
     def _codex_argv(self, job, model, effort):
         name = next((n for _, n in _peers(self.doc) if n), "") or ""
@@ -1242,17 +1354,37 @@ class Session:
         if self.thread_id:
             argv.append(self.thread_id)
         argv.append("-")
-        return argv, _path_with(_agent_env(name, self.doc, self.agent_name()), argv[0])
+        return argv, _path_with(_agent_env(name, self.doc, self.agent_name()), argv[0]), job.prompt
 
-    async def _codex_turn(self, job, model, effort):
-        """Start codex exec for one message, wait for the end. Returns the error or None."""
+    def _agy_argv(self, job, model, effort):
+        """--no-server: a shared agy server would run the commands with its own env, not FIGMOSHA_*."""
+        name = next((n for _, n in _peers(self.doc) if n), "") or ""
+        argv = (find_agy() or list(AGY_CMD)) + [
+            "--input-format", "stream-json", "--output-format", "stream-json", "--no-server",
+            "--dangerously-skip-permissions", "--disable-slash-commands",
+            "--model", f"{model}-{effort}" if effort in _model_efforts("antigravity", model) else model]
+        text = job.prompt
+        if job.files:       # agy takes text only: it opens the photos itself
+            text = "\n".join([text, "", self.t("agy_photos")] + job.files).strip()
+        if self.agy_id:
+            argv += ["--conversation", self.agy_id]
+        else:               # no system prompt flag: the rules open the conversation
+            rules = SYSTEM_PROMPT.format(name=name or self.doc, reply=self.t("reply"))
+            text = f"<chat_rules>\n{rules}</chat_rules>\n\n{text}"
+        line = json.dumps({"event": "user", "message": {"content": text}}, ensure_ascii=False) + "\n"
+        return argv, _path_with(_agent_env(name, self.doc, self.agent_name()), argv[0]), line
+
+    async def _one_shot_turn(self, job, model, effort):
+        """Start codex or agy for one message, wait for the end. Returns the error or None."""
         self.turn = asyncio.get_running_loop().create_future()
         self.sent = False
         self.lost = False
-        self.codex_error = None
+        self.agent_error = None
         self.stderr = []
+        agent = PROVIDER_NAMES[self.running]
         try:
-            argv, env = self._codex_argv(job, model, effort)
+            build = self._codex_argv if self.running == "codex" else self._agy_argv
+            argv, env, stdin = build(job, model, effort)
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *argv, cwd=str(WORKDIR), env=env,
@@ -1260,23 +1392,23 @@ class Session:
                     stderr=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024,
                     **_GROUP)
             except OSError as e:
-                print(f"[chat] codex did not start: {e!r} argv0={argv[0]!r}", file=sys.stderr, flush=True)
-                return self.t("codex_no_start", e=e)
+                print(f"[chat] {agent} did not start: {e!r} argv0={argv[0]!r}", file=sys.stderr, flush=True)
+                return self.t("agent_no_start", agent=agent, e=e)
             self.cproc = proc
-            self.reader = asyncio.create_task(self._read_codex(proc))
-            if self.stopping:         # Stop landed while codex was starting
-                await self._stop_codex(self.turn)
+            self.reader = asyncio.create_task(self._read_one_shot(proc))
+            if self.stopping:         # Stop landed while it was starting
+                await self._stop_one_shot(self.turn)
                 return None
             self.sent = True          # from here a Stop ends the process (no gap during drain)
             try:
-                proc.stdin.write(job.prompt.encode("utf-8"))
+                proc.stdin.write(stdin.encode("utf-8"))
                 await proc.stdin.drain()
                 proc.stdin.close()
             except (OSError, ConnectionError):
                 pass                  # it died at once: the reader reports the stderr
             return await self.turn
         except Exception as e:        # never leave the chat busy
-            print(f"[chat] codex turn failed: {e!r}", file=sys.stderr, flush=True)
+            print(f"[chat] {agent} turn failed: {e!r}", file=sys.stderr, flush=True)
             return self.t("broken", e=e)
         finally:
             if self.reader is not None and self.cproc is not None:
@@ -1287,7 +1419,7 @@ class Session:
             self.cproc = None
             self.turn = None
 
-    async def _stop_codex(self, turn):
+    async def _stop_one_shot(self, turn):
         """Terminate the turn's process; kill it after STOP_GRACE. The turn ends with no line."""
         proc = self.cproc
         if proc is not None and proc.returncode is None:
@@ -1304,9 +1436,11 @@ class Session:
         except asyncio.TimeoutError:
             self._end_turn(None)
 
-    async def _read_codex(self, proc):
+    async def _read_one_shot(self, proc):
+        agent = PROVIDER_NAMES[self.running]
+        on_event = self._on_codex_event if self.running == "codex" else self._on_agy_event
         err_task = asyncio.create_task(self._read_stderr(proc))
-        shown = set()
+        shown = {}                  # codex: item ids shown; agy: step -> its text so far
         try:
             while True:
                 try:
@@ -1322,9 +1456,9 @@ class Session:
                 if not isinstance(ev, dict):
                     continue
                 try:
-                    await self._on_codex_event(ev, shown)
+                    await on_event(ev, shown)
                 except Exception as e:
-                    print(f"[chat] skipped codex event: {e!r}", file=sys.stderr, flush=True)
+                    print(f"[chat] skipped {agent} event: {e!r}", file=sys.stderr, flush=True)
         except (asyncio.CancelledError, ConnectionError):
             pass
         finally:
@@ -1339,10 +1473,11 @@ class Session:
                     self.lost = True
                 if self.stopping or self.lost:
                     self._end_turn(None)
-                elif self.codex_error:
-                    self._end_turn(self.codex_error)
+                elif self.agent_error:
+                    self._end_turn(self.agent_error)
                 else:
-                    self._end_turn(self.t("codex_died", code=code, tail=tail).strip())
+                    self._end_turn(self.t("agy_login") if agent == "Antigravity" and AGY_LOGIN.search(tail)
+                                   else self.t("agent_died", agent=agent, code=code, tail=tail).strip())
 
     def _codex_error_text(self, raw):
         """The error line, with the API error code and message from codex's JSON when it has one."""
@@ -1357,9 +1492,10 @@ class Session:
             parts = [str(e.get(k)) for k in ("code", "message") if e.get(k)]
             if parts:
                 detail = ": ".join(parts)
-        return f"{self.t('codex_error')}\n{detail}" if detail else self.t("codex_error")
+        line = self.t("agent_error", agent="Codex")
+        return f"{line}\n{detail}" if detail else line
 
-    async def _codex_activity(self, line):
+    async def _show_activity(self, line):
         line = " ".join(str(line).split())
         line = line if len(line) <= 120 else line[:119] + "…"
         self.activity.append({"text": line, "t": int(time.time())})
@@ -1371,8 +1507,7 @@ class Session:
         if t == "thread.started":
             tid = ev.get("thread_id")
             if isinstance(tid, str) and tid and tid != self.thread_id:
-                self.thread_id = tid
-                self._remember(tid, "codex")
+                self._set_thread("codex", tid)
         elif t in ("item.started", "item.completed", "item.updated"):
             item = ev.get("item")
             if not isinstance(item, dict) or not isinstance(item.get("type"), str):
@@ -1386,16 +1521,16 @@ class Session:
                 return                # a warning, or a part of a message: nothing to show
             elif iid is None or iid not in shown:
                 if iid is not None:
-                    shown.add(iid)
-                await self._codex_activity(codex_command(item.get("command"))
-                                           if kind == "command_execution" else kind)
+                    shown[iid] = True
+                await self._show_activity(codex_command(item.get("command"))
+                                          if kind == "command_execution" else kind)
         elif t == "error":
-            self.codex_error = self._codex_error_text(ev.get("message") or "")
+            self.agent_error = self._codex_error_text(ev.get("message") or "")
         elif t == "turn.failed":
             err = ev.get("error") if isinstance(ev.get("error"), dict) else {}
-            msg = err.get("message") or self.codex_error or ""
+            msg = err.get("message") or self.agent_error or ""
             self._end_turn(None if self.stopping else
-                           (self._codex_error_text(msg) if msg else self.t("codex_error")))
+                           (self._codex_error_text(msg) if msg else self.t("agent_error", agent="Codex")))
         elif t == "turn.completed":
             self._end_turn(None)
 
@@ -1407,6 +1542,52 @@ class Session:
         while self.busy and time.monotonic() < end:   # a process that is starting now must not be left behind
             await asyncio.sleep(0.02)
         await self.close()
+
+    async def _on_agy_event(self, ev, steps):
+        """init, step_update (a piece of text or a tool) and one result at the end."""
+        kind = ev.get("event")
+        body = ev.get(kind) if isinstance(kind, str) and isinstance(ev.get(kind), dict) else {}
+        if kind == "init":
+            cid = ev.get("conversation_id") or body.get("conversation_id")
+            if isinstance(cid, str) and cid and cid != self.agy_id:
+                self._set_thread("antigravity", cid)
+        elif kind == "step_update":
+            step, done = body.get("step_index"), body.get("state") == "DONE"
+            if body.get("step_type") == "agent_response":
+                piece = body.get("text_delta")
+                if isinstance(piece, str) and piece:
+                    steps[step] = steps.get(step, "") + piece
+                    await self.push({"kind": "delta", "text": piece})
+                if done:
+                    await self._agy_message(steps.pop(step, ""), steps)
+            elif body.get("step_type") == "tool" and step not in steps:
+                steps[step] = ""
+                await self._show_activity(agy_tool_line(body))
+        elif kind == "result":
+            status = body.get("status")
+            if status == "SUCCESS":
+                if not steps.get("said"):      # no text step came: the whole reply is here
+                    await self._agy_message(str(body.get("response") or ""), steps)
+                self._end_turn(None)
+                return
+            raw = str(body.get("error") or "").strip()
+            if self.stopping:
+                self._end_turn(None)
+            elif self.agy_id and AGY_LOST.search(raw):
+                self.lost = True
+                self._end_turn(None)
+            elif AGY_LOGIN.search(raw):
+                self._end_turn(self.t("agy_login"))
+            else:
+                line = self.t("agent_error", agent="Antigravity")
+                detail = raw or str(status or "")
+                self._end_turn(f"{line}\n{detail[:300]}" if detail else line)
+
+    async def _agy_message(self, text, steps):
+        clean, actions, questions = parse_reply(text.strip())
+        if clean.strip() or actions or questions:
+            steps["said"] = True
+            await self.add("claude", clean, actions=actions, questions=questions, agent="antigravity")
 
     async def close(self):
         was_busy = self.busy
@@ -1489,10 +1670,21 @@ class _Clear:
 
 
 class _Job:
-    """One message: Claude's content blocks, and the prompt and photo files for Codex."""
+    """One message: Claude's content blocks, and the prompt and photo files for the others."""
 
     def __init__(self, content, prompt, files):
         self.content, self.prompt, self.files = content, prompt, files
+
+
+def agy_tool_line(step):
+    """One short line for an agy tool step: the command, or the tool and its file."""
+    info = step.get("tool_info") if isinstance(step.get("tool_info"), dict) else {}
+    args = info.get("parameters") if isinstance(info.get("parameters"), dict) else {}
+    name = str(step.get("tool_name") or info.get("name") or "tool")
+    if args.get("CommandLine"):
+        return codex_command(args["CommandLine"])
+    path = args.get("Path")
+    return f"{name} {_basename(path)}" if isinstance(path, str) and path else name
 
 
 def codex_command(cmd):
@@ -1671,8 +1863,8 @@ async def close_tab(doc, tab):
 
 
 def _delete_data(s):
-    _save_session_id(s.key, None)
-    _save_session_id(s.key, None, "codex")
+    for provider in PROVIDER_IDS:
+        _save_session_id(s.key, None, provider)
     photos = {u.rsplit("/", 1)[-1] for m in s.messages for u in m.get("images") or [] if isinstance(u, str)}
     try:
         s._history_file().unlink(missing_ok=True)
@@ -1799,8 +1991,8 @@ async def _send(doc, body):
     if cmd in LOCKED_COMMANDS:
         await s.add("system", s.t("locked", cmd=cmd))
         return 200, {"ok": True, "id": m["id"]}
-    if cmd and provider == "codex":     # codex exec has no slash commands
-        await s.add("system", s.t("codex_refused", cmd=cmd))
+    if cmd and provider != "claude":    # codex exec and agy have no slash commands here
+        await s.add("system", s.t("agent_refused", cmd=cmd, agent=PROVIDER_NAMES[provider]))
         return 200, {"ok": True, "id": m["id"]}
     known = known_commands()
     if cmd and known is not None and not _is_known(cmd, known):
