@@ -10,6 +10,13 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.7.3] — 2026-12-18
+
+### Changed
+
+- The close question has two full-width buttons, Close on the right. A long
+  chat name stays on one line.
+
 ## [2.7.2] — 2026-12-18
 
 ### Changed

@@ -149,9 +149,12 @@
   #tabAsk { position:fixed; inset:0; z-index:9; display:flex; align-items:center; justify-content:center; padding:16px; background:var(--scrim); }
   #tabAsk[hidden] { display:none; }
   .tcard { width:100%; max-width:300px; padding:16px; border-radius:var(--r-window); background:var(--raised); box-shadow:var(--pop-shadow); color:var(--text); font-size:13px; line-height:1.45; }
-  .tcard h3 { margin:0 0 6px; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
-  .tcard p { margin:0 0 14px; font-size:12px; color:var(--muted); }
+  .tcard h3 { margin:0 0 8px; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+  .tcard p { margin:0 0 16px; font-size:12px; color:var(--muted); }
+  .tcard p b { display:block; margin-bottom:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; color:var(--text); }
   .tcard div { display:flex; gap:8px; }
+  .tcard .nbtn { flex:1 1 0; min-width:0; padding:9px 12px; border:1px solid var(--line2); text-align:center; }
+  .tcard .nbtn.primary { border-color:transparent; }
   @media (prefers-reduced-motion:reduce) { .tab.busy .tname i { animation:none; } }
 
   /* settings page: replaces the chat while open */
@@ -1347,8 +1350,8 @@ function askClose(id) {
     return;
   }
   tabAsk.innerHTML = `<div class="tcard" role="alertdialog" aria-modal="true" aria-labelledby="askH" aria-describedby="askP"><h3 id="askH">${C.esc(t("askTitle"))}</h3>`
-    + `<p id="askP"><b>${C.esc(tabTitle(x))}</b><br>${x.busy ? C.esc(t("askBusy")) + " " : ""}${C.esc(t(tabEmpty(x) ? "askEmpty" : "askText"))}</p>`
-    + `<div><button type="button" class="nbtn primary" data-a="yes">${C.esc(t("askYes"))}</button><button type="button" class="nbtn" data-a="no">${C.esc(t("askNo"))}</button></div></div>`;
+    + `<p id="askP"><b>${C.esc(tabTitle(x))}</b>${x.busy ? C.esc(t("askBusy")) + " " : ""}${C.esc(t(tabEmpty(x) ? "askEmpty" : "askText"))}</p>`
+    + `<div><button type="button" class="nbtn" data-a="no">${C.esc(t("askNo"))}</button><button type="button" class="nbtn primary" data-a="yes">${C.esc(t("askYes"))}</button></div></div>`;
   tabAsk.querySelector('[data-a="no"]').focus();
 }
 tabAsk.addEventListener("click", (e) => {
