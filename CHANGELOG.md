@@ -10,6 +10,12 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.7.2] — 2026-12-18
+
+### Changed
+
+- Closing a chat tab always asks first, also when the chat is empty.
+
 ## [2.7.1] — 2026-12-18
 
 ### Added

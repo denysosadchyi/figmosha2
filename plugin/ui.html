@@ -741,7 +741,7 @@ const I18N = {
     tabs: "Чати файлу", tabPrev: "Попередні чати", tabNext: "Наступні чати", tabNew: "Новий чат", tabClose: "Закрити чат", tabName: "Назва чату",
     tabFull: "У файлі може бути до {n} чатів. Закрий один, щоб додати новий", tabGone: "Цей чат уже закрито",
     tabBusy: "працює", tabUnread: "є нова відповідь",
-    askTitle: "Закрити чат?", askText: "Розмова видалиться назавжди. Зміни у Figma залишаться.",
+    askTitle: "Закрити чат?", askEmpty: "У чаті ще немає повідомлень.", askText: "Розмова видалиться назавжди. Зміни у Figma залишаться.",
     askBusy: "Claude ще працює тут і зупиниться.", askYes: "Закрити", askNo: "Залишити",
   },
   en: {
@@ -774,7 +774,7 @@ const I18N = {
     tabs: "Chats of this file", tabPrev: "Previous chats", tabNext: "Next chats", tabNew: "New chat", tabClose: "Close the chat", tabName: "Chat name",
     tabFull: "A file can have up to {n} chats. Close one to add a new one", tabGone: "This chat is closed",
     tabBusy: "working", tabUnread: "new reply",
-    askTitle: "Close the chat?", askText: "The conversation is deleted for good. Changes in Figma stay.",
+    askTitle: "Close the chat?", askEmpty: "This chat has no messages yet.", askText: "The conversation is deleted for good. Changes in Figma stay.",
     askBusy: "Claude still works here and will stop.", askYes: "Close", askNo: "Keep",
   },
 };
@@ -1328,15 +1328,15 @@ function startRename(id) {
   el.appendChild(f);
   f.focus(); f.select();
 }
+const tabEmpty = (x) => x.empty && !(x.id === activeTab && chat.messages.length);
+// Every close asks first. A single empty tab has nothing to close.
 function closeTab(id) {
   const x = tabOf(id);
-  if (!x || closing.has(id)) return;
-  const empty = id === activeTab ? x.empty && !chat.messages.length : x.empty;
-  if (!empty) { askClose(id); return; }
-  if (tabs.length > 1) sendClose(id);
+  if (!x || closing.has(id) || (tabs.length < 2 && tabEmpty(x))) return;
+  askClose(id);
 }
 function sendClose(id) { if (tabSend({ type: "chat-tab-close", tab: id })) closing.add(id); }
-// The question before a conversation is deleted. null closes it.
+// The question before a tab closes. null closes the question.
 function askClose(id) {
   const was = asking, x = tabOf(id);
   asking = x ? id : null;
@@ -1347,7 +1347,7 @@ function askClose(id) {
     return;
   }
   tabAsk.innerHTML = `<div class="tcard" role="alertdialog" aria-modal="true" aria-labelledby="askH" aria-describedby="askP"><h3 id="askH">${C.esc(t("askTitle"))}</h3>`
-    + `<p id="askP"><b>${C.esc(tabTitle(x))}</b><br>${x.busy ? C.esc(t("askBusy")) + " " : ""}${C.esc(t("askText"))}</p>`
+    + `<p id="askP"><b>${C.esc(tabTitle(x))}</b><br>${x.busy ? C.esc(t("askBusy")) + " " : ""}${C.esc(t(tabEmpty(x) ? "askEmpty" : "askText"))}</p>`
     + `<div><button type="button" class="nbtn primary" data-a="yes">${C.esc(t("askYes"))}</button><button type="button" class="nbtn" data-a="no">${C.esc(t("askNo"))}</button></div></div>`;
   tabAsk.querySelector('[data-a="no"]').focus();
 }

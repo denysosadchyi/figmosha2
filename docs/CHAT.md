@@ -122,7 +122,7 @@ did not say it gets only the events of the first tab. No `tab` in a request mean
 In the window (`#tabs`, chat mode only) `tabs`, `activeTab` and `views` in `ui.html` keep the
 state. The open tab, the new reply marks and the drafts (text, photos, quote, answers)
 belong to the window, not to the bridge. A tab loads its history when it opens for the first
-time after a connect. A tab with messages asks before it closes.
+time after a connect. Closing a tab always asks first.
 When the tabs do not fit, the arrows `#tabPrev` and `#tabNext` scroll the list; each is off at its end. With an older bridge no
 `tabs` event comes: the panel stays hidden and messages have no `tab`.
 

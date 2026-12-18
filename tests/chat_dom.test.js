@@ -2080,7 +2080,9 @@ async function tabAddClose() {
   same("focus", p.d.activeElement, p.input);
 
   p.x("t2");
-  check("an empty tab closes at once", [p.ask(), closes()], [false, ["t2"]]);
+  check("an empty tab asks too, without a word of deleting", [p.ask(), closes(), p.$("#tabAsk").textContent.includes(p.tr("askEmpty")), p.$("#tabAsk").textContent.includes(p.tr("askText"))], [true, [], true, false]);
+  p.answer("yes");
+  check("Yes closes it", [p.ask(), closes()], [false, ["t2"]]);
   p.tabs([TAB("main", "Кнопки")]);
   check("the neighbour opens with its draft", [p.active(), p.input.value], [["main"], "чернетка"]);
 
