@@ -177,7 +177,7 @@ Figmosha updates itself in the background. It checks for a new version when
 you start the plugin, and every 6 hours. It installs the new version and restarts by itself, when no task runs.
 
 When the plugin changed too, the chat asks you to restart the plugin one time.
-Click **Restart** on the card in the chat, or run the plugin again
+Click **Restart** on the banner in the chat, or run the plugin again
 (**⌘⌥P** or **Ctrl+Alt+P**). There is nothing else to do.
 
 If the plugin menu still shows an old name, import `plugin/manifest.json`
@@ -191,7 +191,7 @@ again, as in [Install](#install) step 3.
 | The chat says no agent was found | Install Claude Code or Codex. Log in to it once in a terminal. Then click **Check again** in the chat. |
 | The chat says the agent is not logged in | Open a terminal. Type `claude`, then `/login`. For Codex, type `codex` and log in. |
 | The chat says the subscription limit is used up | Wait until the time in the message. Or select another agent or model in the settings. |
-| The bar says New version: re-run plugin | Run the plugin again (**⌘⌥P** or **Ctrl+Alt+P**), or click **Restart** on the card in the chat. |
+| The bar says New version: re-run plugin (Перезапусти плагін) | Run the plugin again (**⌘⌥P** or **Ctrl+Alt+P**), or click **Restart** on the banner in the chat. |
 | Figma cannot import the plugin | Use Figma Desktop, not Figma in the browser. |
 | On Windows, `python` opens the Microsoft Store | Install Python from python.org. Select **Add to PATH** during the install. |
 | On a Mac, `python: command not found` | Type `python3` instead of `python`. |

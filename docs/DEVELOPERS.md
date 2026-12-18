@@ -101,7 +101,7 @@ All changes are in the [CHANGELOG](../CHANGELOG.md).
   and one small status icon that carries the color (hover it for the state in
   words): green when connected, grey while connecting, amber while a script runs,
   red on an error, blue when the plugin runs old code ("re-run plugin") or a newer
-  release is out ("New version 2.4.0" and an **Update** button). With several files
+  release is out ("New version 2.4.0" and a **Release notes** button). With several files
   a `1/2` pill sits next to the icon.
 - **Proper releases.** Figmosha is versioned (`VERSION`, shown by `doctor` and
   `/status`) and released as `vX.Y.Z` tags with notes; you're offered an update

@@ -10,6 +10,21 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.7.6] — 2026-12-18
+
+Replaces 2.7.5, whose tag still carried the version number 2.7.4.
+
+### Changed
+
+- The update notice is a banner above the message box, with no border. It stays
+  in view while the chat scrolls. The × skips this version.
+- The button that opens the notes of a new version is now called Release notes
+  (Що нового), not Update.
+
+### Fixed
+
+- The status texts in the top bar follow the Ukrainian interface language.
+
 ## [2.7.4] — 2026-12-18
 
 ### Changed
