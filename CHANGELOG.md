@@ -10,6 +10,16 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.7.1] — 2026-12-18
+
+### Added
+
+- Arrows scroll the chat tabs when they do not fit in the window.
+
+### Changed
+
+- The + button for a new chat always stays at the right edge of the tabs row.
+
 ## [2.7.0] — 2026-12-18
 
 ### Added

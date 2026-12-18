@@ -133,7 +133,12 @@
   .tx:hover { opacity:1; background:var(--accent-soft-hover); }
   .tx[hidden] { display:none; }
   .tab.solo .tname { padding-right:8px; }
-  #tabNew { width:24px; height:24px; margin:0; color:var(--muted); }
+  .tnav { flex:none; width:20px; height:24px; padding:0; border:0; border-radius:var(--r-sm); display:inline-flex; align-items:center; justify-content:center; background:none; color:var(--muted); cursor:pointer; }
+  .tnav[hidden] { display:none; }
+  .tnav svg { width:14px; height:14px; }
+  .tnav:hover { background:var(--hover); color:var(--text); }
+  .tnav:disabled { opacity:.35; background:none; color:var(--muted); cursor:default; }
+  #tabNew { width:24px; height:24px; margin:0 0 0 auto; color:var(--muted); }
   #tabNew svg { width:14px; height:14px; }
   #tabNew:hover { background:var(--hover); color:var(--text); }
   #tabNew[aria-disabled=true] { opacity:.4; cursor:default; }
@@ -468,7 +473,9 @@
   </div>
   </div>
   <nav id="tabs" aria-label="Чати файлу" hidden>
+    <button id="tabPrev" class="tnav" type="button" tabindex="-1" title="Попередні чати" aria-label="Попередні чати" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 5l-7 7l7 7"/></svg></button>
     <div class="tlist" id="tabList" role="tablist" aria-label="Чати файлу"></div>
+    <button id="tabNext" class="tnav" type="button" tabindex="-1" title="Наступні чати" aria-label="Наступні чати" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7l-7 7"/></svg></button>
     <button id="tabNew" type="button" title="Новий чат" aria-label="Новий чат"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" d="M12 5v14M5 12h14"/></svg></button>
   </nav>
   <div id="tabAsk" hidden></div>
@@ -731,7 +738,7 @@ const I18N = {
     naTitle: "Потрібен агент",
     naText: "Чат працює з Claude Code або Codex. Встанови один із них на комп'ютері з мостом.",
     naLogin: "Потім увійди в нього в терміналі.", naCheck: "Перевірити ще раз", naNone: "Агента ще не знайдено.",
-    tabs: "Чати файлу", tabNew: "Новий чат", tabClose: "Закрити чат", tabName: "Назва чату",
+    tabs: "Чати файлу", tabPrev: "Попередні чати", tabNext: "Наступні чати", tabNew: "Новий чат", tabClose: "Закрити чат", tabName: "Назва чату",
     tabFull: "У файлі може бути до {n} чатів. Закрий один, щоб додати новий", tabGone: "Цей чат уже закрито",
     tabBusy: "працює", tabUnread: "є нова відповідь",
     askTitle: "Закрити чат?", askText: "Розмова видалиться назавжди. Зміни у Figma залишаться.",
@@ -764,7 +771,7 @@ const I18N = {
     naTitle: "An agent is needed",
     naText: "The chat works with Claude Code or Codex. Install one of them on the bridge computer.",
     naLogin: "Then log in to it in a terminal.", naCheck: "Check again", naNone: "No agent found yet.",
-    tabs: "Chats of this file", tabNew: "New chat", tabClose: "Close the chat", tabName: "Chat name",
+    tabs: "Chats of this file", tabPrev: "Previous chats", tabNext: "Next chats", tabNew: "New chat", tabClose: "Close the chat", tabName: "Chat name",
     tabFull: "A file can have up to {n} chats. Close one to add a new one", tabGone: "This chat is closed",
     tabBusy: "working", tabUnread: "new reply",
     askTitle: "Close the chat?", askText: "The conversation is deleted for good. Changes in Figma stay.",
@@ -790,6 +797,7 @@ const I18N_DOM = [
   ['#sTheme option[value="dark"]', "text", "themeDark"], ["#sLangH", "text", "lang"],
   ["#sAgentH", "text", "agent"], ["#sModelH", "text", "model"], ["#sEffortH", "text", "effort"],
   ["#tabs", "aria-label", "tabs"], ["#tabList", "aria-label", "tabs"],
+  ["#tabPrev", "title aria-label", "tabPrev"], ["#tabNext", "title aria-label", "tabNext"],
 ];
 // Parts built from code re-render here on a language switch.
 const LANG_HOOKS = [];
@@ -1267,7 +1275,31 @@ function renderTabs() {
     const c = el.querySelector(".tx");
     c.hidden = solo; c.title = t("tabClose"); c.setAttribute("aria-label", t("tabClose") + ": " + name);
   });
+  tabArrows();
 }
+// The arrows show only when the tabs do not fit, and each one is off at its end.
+const tabPrev = $c("tabPrev"), tabNext = $c("tabNext");
+function tabArrowEnds() {
+  tabPrev.disabled = tabList.scrollLeft <= 1;
+  tabNext.disabled = tabList.scrollLeft + tabList.clientWidth >= tabList.scrollWidth - 1;
+}
+function tabArrows() {
+  const at = tabList.scrollLeft;
+  tabPrev.hidden = tabNext.hidden = true;      // measured without them: their own width must not count
+  const over = tabList.scrollWidth > tabList.clientWidth + 1;
+  tabPrev.hidden = tabNext.hidden = !over;
+  if (tabList.scrollLeft !== at) tabList.scrollLeft = at;
+  tabArrowEnds();
+}
+function tabScroll(dir) {
+  const left = Math.max(0, Math.min(tabList.scrollWidth - tabList.clientWidth, tabList.scrollLeft + dir * tabList.clientWidth * 0.8));
+  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (tabList.scrollTo && !calm) tabList.scrollTo({ left, behavior: "smooth" }); else { tabList.scrollLeft = left; tabArrowEnds(); }
+}
+tabPrev.onclick = () => tabScroll(-1);
+tabNext.onclick = () => tabScroll(1);
+tabList.addEventListener("scroll", tabArrowEnds);
+if (typeof ResizeObserver === "function") new ResizeObserver(tabArrows).observe($c("tabs"));
 function startRename(id) {
   const x = tabOf(id), el = tabEl(id);
   if (!x || !el || renaming) return;

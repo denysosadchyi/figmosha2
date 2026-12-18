@@ -2118,6 +2118,25 @@ async function tabAddClose() {
   p.close();
 }
 
+async function tabArrowButtons() {
+  const p = await openTabs([TAB("main", "A"), TAB("t2", "B"), TAB("t3", "C")]);
+  const list = p.$("#tabList"), prev = p.$("#tabPrev"), next = p.$("#tabNext");
+  check("tabs that fit: no arrows", [prev.hidden, next.hidden], [true, true]);
+  Object.defineProperty(list, "clientWidth", { value: 100, configurable: true });
+  Object.defineProperty(list, "scrollWidth", { value: 250, configurable: true });
+  p.tabs([TAB("main", "A"), TAB("t2", "B"), TAB("t3", "C"), TAB("t4", "D")]);
+  check("too many: arrows, the left one is off at the start", [prev.hidden, next.hidden, prev.disabled, next.disabled], [false, false, true, false]);
+  next.click();
+  check("the right arrow scrolls, both work in the middle", [list.scrollLeft > 0, prev.disabled, next.disabled], [true, false, false]);
+  next.click();
+  check("at the end the right one is off", [list.scrollLeft, next.disabled], [150, true]);
+  prev.click(); prev.click();
+  check("and back to the start", [list.scrollLeft, prev.disabled], [0, true]);
+  check("scrolling does not switch the tab", p.active(), ["main"]);
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
 // A bridge from before tabs: one chat, no panel, no tab ids.
 async function tabsOldBridge() {
   const p = await open({ history: [msg(1, "me", "привіт")] });
@@ -2141,7 +2160,7 @@ async function tabsOldBridge() {
                    composeKeys, markdown, streaming, typingState, photoRemoval, quoteEdges, actionEdges, questionEdges, historyLoads, emptyStates, toasts,
                    helloAndIdentity, relay, iconPriority, updateButton, reconnects, staleCloseAfterVisible, modes, settingsEdges, slashAria,
                    agentSettings, noAgent, noAgentWelcome, agentTexts, codexSlash,
-                   tabSwitching, tabDrafts, tabMarks, tabRename, tabAddClose, tabsOldBridge]) {
+                   tabSwitching, tabDrafts, tabMarks, tabRename, tabAddClose, tabArrowButtons, tabsOldBridge]) {
     console.log(`\n${t.name}`);
     try { await t(); } catch (e) { failed++; console.log(" FAIL  threw: " + (e.stack || e).toString().split("\n").slice(0, 3).join(" | ")); }
   }
