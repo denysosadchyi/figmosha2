@@ -1917,12 +1917,231 @@ async function codexSlash() {
   q.close();
 }
 
+// ─── chat tabs ────────────────────────────────────────────────────────────
+
+const TAB = (id, title = "", extra = {}) => Object.assign({ id, title, renamed: false, busy: false, empty: !title }, extra);
+// A window on a bridge with tabs: the list, then the history of the first tab.
+async function openTabs(list, history = [], opts = {}) {
+  const p = await open(Object.assign({ identity: null }, opts));
+  p.pm({ type: "identity", name: "Banner", docSig: DOC });
+  const on = (tab, event) => p.bridge({ type: "chat", doc: DOC, tab, event });
+  const api = Object.assign(p, {
+    on,
+    tabs: (l, max = 8) => p.bridge({ type: "chat", doc: DOC, event: { kind: "tabs", tabs: l, max } }),
+    hist: (tab, messages = [], extra = {}) => on(tab, Object.assign({ kind: "history", busy: false, activity: [], messages }, extra)),
+    els: () => [...p.d.querySelectorAll("#tabList .tab")],
+    el: (id) => p.d.querySelector(`#tabList .tab[data-tab="${id}"]`),
+    names: () => [...p.d.querySelectorAll("#tabList .tname")].map((b) => b.textContent),
+    active: () => [...p.d.querySelectorAll('#tabList [aria-selected="true"]')].map((b) => b.parentNode.dataset.tab),
+    go: (id) => p.el(id).querySelector(".tname").click(),
+    x: (id) => p.el(id).querySelector(".tx").click(),
+    ask: () => !p.$("#tabAsk").hidden,
+    answer: (a) => p.$(`#tabAsk [data-a="${a}"]`).click(),
+    last: (t) => p.sentOf(t).pop(),
+    edit: () => p.$("#tabList input"),
+    rename: (id) => p.el(id).querySelector(".tname").dispatchEvent(new p.w.MouseEvent("dblclick", { bubbles: true })),
+  });
+  await wait();
+  api.tabs(list); api.hist(list[0].id, history);
+  await wait();
+  return api;
+}
+
+async function tabSwitching() {
+  const p = await openTabs([TAB("main", "Кнопки"), TAB("t2", "Іконки"), TAB("t3")], [msg(1, "me", "зроби кнопки")]);
+  check("the window says it knows tabs", p.sentOf("chat-load")[0].tabs, true);
+  check("the panel shows every tab", [p.$("#tabs").hidden, p.names()], [false, ["Кнопки", "Іконки", p.tr("tabNew")]]);
+  check("the first tab is open", p.active(), ["main"]);
+  p.go("t2");
+  check("the click opens the tab and asks for its history", [p.active(), p.last("chat-load").tab], [["t2"], "t2"]);
+  check("no text of the other tab", p.rows().length, 0);
+  check("no empty card while the history is on its way", !!p.$("#cMsgs .wempty"), false);
+  p.hist("t2", [msg(5, "me", "зроби іконки"), msg(6, "claude", "готово")]);
+  check("its history", p.rows().length, 2);
+  p.type("ще одну"); p.enter();
+  check("a message goes to the open tab", [p.last("chat-send").tab, p.last("chat-send").text], ["t2", "ще одну"]);
+  p.on("main", { kind: "message", message: msg(7, "claude", "кнопки готові") });
+  check("a reply in the other tab stays there", p.rows().length, 2);
+  const loads = p.sentOf("chat-load").length;
+  p.go("main");
+  check("back: the reply is in place, nothing is loaded again", [p.rows().length, p.sentOf("chat-load").length], [2, loads]);
+  p.on("main", { kind: "busy", busy: true });
+  p.$("#cStop").click();
+  check("stop goes to the open tab", p.last("chat-stop").tab, "main");
+  p.go("t3"); p.hist("t3");
+  truthy("a tab with no messages shows the empty card", p.$("#cMsgs .wempty"));
+  const b = p.el("t3").querySelector(".tname");
+  p.key("ArrowRight", b);
+  check("the arrows walk the tabs in a circle", [p.active(), p.d.activeElement.parentNode.dataset.tab], [["main"], "main"]);
+  p.key("ArrowLeft", p.d.activeElement);
+  check("and back", p.active(), ["t3"]);
+  p.ws().close(); await until(() => p.sockets.length > 1 && p.ws().readyState === 1); await wait();
+  check("a reconnect asks for the open tab", p.last("chat-load").tab, "t3");
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
+async function tabDrafts() {
+  const q = msg(2, "claude", "Який колір?");
+  const p = await openTabs([TAB("main", "Кнопки"), TAB("t2", "Іконки")], [msg(1, "me", "зроби"), q]);
+  p.type("чернетка"); p.paste({ files: [p.file("a.png", "image/png")] });
+  await until(() => p.thumbs() === 1);
+  p.w.eval("setQuote")(2);
+  p.go("t2"); p.hist("t2", [msg(5, "me", "іконки")]);
+  check("the other tab has a clean field", [p.input.value, p.thumbs(), p.$("#cQbar").hidden], ["", 0, true]);
+  p.type("друга");
+  p.go("main");
+  check("the draft is back", [p.input.value, p.thumbs(), p.$("#cQbar").hidden], ["чернетка", 1, false]);
+  // A photo that is still being shrunk belongs to the tab it was added in.
+  p.paste({ files: [p.file("b.png", "image/png")] });
+  p.go("t2"); await wait(50);
+  check("a late photo does not land in the other tab", [p.input.value, p.thumbs()], ["друга", 0]);
+  p.go("main");
+  check("but in its own", p.thumbs(), 2);
+
+  p.enter(); p.go("t2");
+  p.on("main", { kind: "refused", error: "no", status: 503, request: "chat-send" });
+  check("a refused message leaves the open tab alone", p.input.value, "друга");
+  truthy("and says so", p.toast());
+  p.go("main");
+  check("its text and photos are back in its tab", [p.input.value, p.thumbs()], ["чернетка", 2]);
+  p.enter();
+  p.tabs([TAB("t2", "Іконки")]);
+  p.on("main", { kind: "refused", error: "no tab", status: 404, request: "chat-send" });
+  truthy("the text of a closed tab is not lost", p.input.value.includes("чернетка"));
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
+async function tabMarks() {
+  const p = await openTabs([TAB("main", "Кнопки"), TAB("t2", "Іконки")], [msg(1, "me", "зроби")]);
+  const marks = (id) => ["busy", "unread"].filter((c) => p.el(id).classList.contains(c));
+  const said = (id) => p.el(id).querySelector(".tname").getAttribute("aria-label");
+  p.on("t2", { kind: "busy", busy: true });
+  check("a working tab is marked", [marks("t2"), said("t2").includes(p.tr("tabBusy"))], [["busy"], true]);
+  p.on("t2", { kind: "message", message: msg(5, "claude", "крок") });
+  check("work beats a new reply", marks("t2"), ["busy"]);
+  p.on("t2", { kind: "busy", busy: false });
+  check("then the new reply shows", [marks("t2"), said("t2").includes(p.tr("tabUnread"))], [["unread"], true]);
+  p.go("t2");
+  check("opening the tab clears it", marks("t2"), []);
+  p.on("t2", { kind: "message", message: msg(6, "claude", "ще") });
+  check("no mark on the open tab", marks("t2"), []);
+  p.pm({ type: "ui-mode", mode: "bar" }); await wait();
+  p.on("main", { kind: "busy", busy: true });
+  truthy("in the bar the icon shows work in any tab", p.d.body.classList.contains("cbusy"));
+  p.on("main", { kind: "message", message: msg(7, "claude", "є") }); p.on("main", { kind: "busy", busy: false });
+  check("and a reply in any tab", [p.d.body.classList.contains("cbusy"), p.d.body.classList.contains("unread")], [false, true]);
+  p.pm({ type: "ui-mode", mode: "chat" }); await wait();
+  check("the chat opens: the other tab keeps its mark", marks("main"), ["unread"]);
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
+async function tabRename() {
+  const p = await openTabs([TAB("main", "Кнопки"), TAB("t2", "Іконки")], [msg(1, "me", "зроби")]);
+  const renames = () => p.sentOf("chat-tab-rename").map((m) => [m.tab, m.title]);
+  p.rename("main");
+  const f = p.edit();
+  check("a double click opens the name, selected", [f.value, f.selectionStart, f.selectionEnd], ["Кнопки", 0, 6]);
+  same("the focus is in it", p.d.activeElement, f);
+  p.tabs([TAB("main", "Кнопки", { busy: true }), TAB("t2", "Іконки")]);
+  same("an event from the bridge does not close it", p.edit(), f);
+  f.value = "  Форма   входу "; p.key("Enter", f);
+  check("Enter saves the trimmed name", [renames(), p.names()[0], p.edit()], [[["main", "Форма входу"]], "Форма входу", null]);
+  p.tabs([TAB("main", "Форма входу", { renamed: true }), TAB("t2", "Іконки")]);
+
+  p.key("F2", p.el("t2").querySelector(".tname"));
+  p.edit().value = "інше"; p.key("Escape", p.edit());
+  check("F2 opens, Esc cancels", [renames().length, p.names()[1], p.edit()], [1, "Іконки", null]);
+  p.rename("t2"); p.key("Enter", p.edit());
+  check("the same name is not sent: it stays automatic", renames().length, 1);
+  p.rename("main"); p.edit().value = "   "; p.edit().blur();
+  check("an empty name asks for the automatic one, a click outside saves", renames()[1], ["main", ""]);
+  p.tabs([TAB("main", "зроби"), TAB("t2", "Іконки")]);
+  check("the bridge sends it", p.names()[0], "зроби");
+  p.rename("t2"); p.tabs([TAB("main", "зроби")]);
+  check("a tab closed during a rename takes the field along", [p.names(), p.edit()], [["зроби"], null]);
+  check("nothing more was sent", renames().length, 2);
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
+async function tabAddClose() {
+  const p = await openTabs([TAB("main", "Кнопки")], [msg(1, "me", "зроби")]);
+  const closes = () => p.sentOf("chat-tab-close").map((m) => m.tab);
+  p.type("чернетка");
+  p.$("#tabNew").click(); p.$("#tabNew").click();
+  check("plus asks the bridge once", p.sentOf("chat-tab-new").length, 1);
+  p.tabs([TAB("main", "Кнопки"), TAB("t2")]);
+  check("a tab added in another window does not switch this one", p.active(), ["main"]);
+  p.hist("t2", [], { open: true });
+  check("the new tab opens, empty, with the focus in the field", [p.active(), p.input.value], [["t2"], ""]);
+  same("focus", p.d.activeElement, p.input);
+
+  p.x("t2");
+  check("an empty tab closes at once", [p.ask(), closes()], [false, ["t2"]]);
+  p.tabs([TAB("main", "Кнопки")]);
+  check("the neighbour opens with its draft", [p.active(), p.input.value], [["main"], "чернетка"]);
+
+  p.x("main");
+  check("a tab with messages asks first", [p.ask(), closes().length], [true, 1]);
+  check("not working: no word of it", p.$("#tabAsk").textContent.includes(p.tr("askBusy")), false);
+  p.answer("no");
+  check("No keeps it", [p.ask(), closes().length], [false, 1]);
+  p.on("main", { kind: "busy", busy: true });
+  p.x("main");
+  truthy("a working tab: the question says so", p.$("#tabAsk").textContent.includes(p.tr("askBusy")));
+  p.key("Escape", p.d.activeElement);
+  check("Esc keeps it", [p.ask(), closes().length], [false, 1]);
+  p.x("main"); p.answer("yes");
+  check("Yes closes it", closes(), ["t2", "main"]);
+  p.tabs([TAB("t3")]);
+  check("after the last one a new empty tab opens", [p.active(), p.last("chat-load").tab, p.input.value], [["t3"], "t3", ""]);
+  p.hist("t3");
+  truthy("a single empty tab has nothing to close", p.el("t3").querySelector(".tx").hidden);
+
+  // Closed in another window: the unsent text moves to the tab that opens.
+  p.tabs([TAB("t3"), TAB("t4")]); p.type("не загуби");
+  p.tabs([TAB("t4")]);
+  check("a tab closed elsewhere leaves its text", [p.active(), p.input.value], [["t4"], "не загуби"]);
+
+  const full = [1, 2, 3].map((i) => TAB("f" + i, "T" + i));
+  p.tabs(full, 3);
+  const news = p.sentOf("chat-tab-new").length;
+  p.$("#tabNew").click();
+  check("at the limit plus is off and says why", [p.$("#tabNew").getAttribute("aria-disabled"), p.$("#tabNew").title, p.toast(), p.sentOf("chat-tab-new").length],
+    ["true", p.tr("tabFull", { n: 3 }), p.tr("tabFull", { n: 3 }), news]);
+  p.choose("lang", "en"); await wait();
+  check("the panel follows the language", [p.$("#tabNew").title, p.$("#tabList").getAttribute("aria-label"), p.el("f1").querySelector(".tx").title].filter((x) => /[Ѐ-ӿ]/.test(x)), []);
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
+// A bridge from before tabs: one chat, no panel, no tab ids.
+async function tabsOldBridge() {
+  const p = await open({ history: [msg(1, "me", "привіт")] });
+  truthy("no panel", p.$("#tabs").hidden);
+  p.type("так"); p.enter();
+  check("messages carry no tab", ["chat-send", "chat-load"].some((t) => p.sentOf(t).some((m) => "tab" in m)), false);
+  p.bridge({ type: "chat", doc: DOC, event: { kind: "tabs", tabs: [TAB("main", "a"), TAB("t2", "b")], max: 8 } });
+  p.bridge({ type: "chat", doc: "dOther", event: { kind: "tabs", tabs: [TAB("zz", "чужий")], max: 8 } });
+  check("the tabs of another file are ignored", [...p.d.querySelectorAll("#tabList .tname")].map((b) => b.textContent), ["a", "b"]);
+  p.push({ kind: "history", busy: false, activity: [], messages: [msg(1, "me", "привіт")] });
+  check("the bridge went back to an old version: the panel is gone", [p.$("#tabs").hidden, p.rows().length], [true, 1]);
+  p.type("ще"); p.enter();
+  check("and the tab ids too", "tab" in p.sentOf("chat-send").pop(), false);
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
 (async () => {
   for (const t of [loadAndModes, sending, photos, quotes, actionsAndQuestions, busyStreamStop, errorStates, scrolling, settingsScroll,
                    statusIcon, settings, language, updateBar, updateCard, rerunCard, slashCommands, safety,
                    composeKeys, markdown, streaming, typingState, photoRemoval, quoteEdges, actionEdges, questionEdges, historyLoads, emptyStates, toasts,
                    helloAndIdentity, relay, iconPriority, updateButton, reconnects, staleCloseAfterVisible, modes, settingsEdges, slashAria,
-                   agentSettings, noAgent, noAgentWelcome, agentTexts, codexSlash]) {
+                   agentSettings, noAgent, noAgentWelcome, agentTexts, codexSlash,
+                   tabSwitching, tabDrafts, tabMarks, tabRename, tabAddClose, tabsOldBridge]) {
     console.log(`\n${t.name}`);
     try { await t(); } catch (e) { failed++; console.log(" FAIL  threw: " + (e.stack || e).toString().split("\n").slice(0, 3).join(" | ")); }
   }

@@ -33,7 +33,7 @@ The agent reads the file, changes it and tells you what it did. You can:
 - **Use commands.** Type `/` to see the commands. `/clear` starts a new
   conversation in the same file.
 
-Each Figma file has its own conversation. The conversation is saved. It comes
+Each Figma file has its own chats. They are saved. They come
 back when you open the plugin again.
 
 ## What you need
@@ -118,6 +118,12 @@ The status icon shows the state:
 
 Type your request in the field at the bottom and press Enter. You can send a
 new message while the agent works. It waits and goes next.
+
+One file can have several chats, in tabs above the messages. Each tab is a
+separate session, so you can run different tasks at the same time. Click **+**
+to add a tab (up to 8). Double click a name to change it. A dot shows that the
+agent works there, or that there is a new reply. Closing a tab deletes its
+conversation. The changes in Figma stay.
 
 To make the chat window bigger or smaller, drag any edge or corner. The chat
 remembers its size and its place on the screen.

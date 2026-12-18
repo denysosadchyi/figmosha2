@@ -1143,9 +1143,10 @@ class ChatTab(FakePlugin):
 
 
 def test_chat_load_answers_with_a_history_event(monkeypatch):
-    monkeypatch.setattr(chat, "state", lambda doc, lang=None: {
-        "messages": [{"role": "user", "text": "Привіт"}], "busy": True,
-        "activity": "читаю файл", "commands": ["/help"], "session": "s1", "lang": "uk"})
+    monkeypatch.setattr(chat, "state", lambda doc, lang=None, tab=None: {
+        "messages": [{"role": "user", "text": "Привіт"}], "busy": True, "tab": "main",
+        "activity": "читаю файл", "commands": ["/help"], "session": "s1", "lang": "uk",
+        "providers": [], "settings": {}, "models": []})
 
     async def go():
         c = await make_client()
@@ -1158,7 +1159,8 @@ def test_chat_load_answers_with_a_history_event(monkeypatch):
             assert msg["event"] == {"kind": "history",
                                     "messages": [{"role": "user", "text": "Привіт"}],
                                     "busy": True, "activity": "читаю файл",
-                                    "commands": ["/help"], "lang": "uk"}
+                                    "commands": ["/help"], "lang": "uk",
+                                    "providers": [], "settings": {}, "models": []}
         await c.close()
     run(go())
 
@@ -1174,7 +1176,8 @@ def test_chat_send_refused_by_chat_is_reported_to_the_window(monkeypatch):
             await hello(t, "F", "docChat")
             await t.ws.send_str(json.dumps({"type": "chat-send", "text": ""}))
             await asyncio.sleep(0.1)
-            assert t.chat_events() == [{"kind": "refused", "error": "empty message"}]
+            assert t.chat_events() == [{"kind": "refused", "error": "empty message",
+                                        "status": 400, "request": "chat-send"}]
         await c.close()
     run(go())
 
@@ -1202,7 +1205,7 @@ def test_chat_send_accepted_sends_no_refusal(monkeypatch):
 def test_chat_stop_goes_to_that_document(monkeypatch):
     stopped = []
 
-    async def fake_stop(doc):
+    async def fake_stop(doc, tab=None):
         stopped.append(doc)
     monkeypatch.setattr(chat, "stop", fake_stop)
 
@@ -1893,6 +1896,8 @@ def test_bridge_is_busy_while_a_chat_message_is_being_stored(monkeypatch):
 
     class Slow:
         busy = False
+        tab = "main"
+        messages = [{"id": 1, "from": "me", "text": "hi"}]
 
         def __init__(self):
             self.gate = gate()
@@ -1913,7 +1918,7 @@ def test_bridge_is_busy_while_a_chat_message_is_being_stored(monkeypatch):
 
     async def go():
         s = Slow()
-        monkeypatch.setattr(chat, "session", lambda doc: s)
+        monkeypatch.setattr(chat, "session", lambda doc, tab=None: s)
         bridge.build_app()          # wires the chat hooks: send takes only an open file
         bridge.PLUGINS["c1"] = {"ws": StubWS(), "name": "F", "docSig": "doc1", "hello": True}
         task = asyncio.create_task(chat.send("doc1", {"text": "hi"}))

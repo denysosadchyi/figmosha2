@@ -22,7 +22,7 @@ user guide is in the [README](../README.md#how-to-use). Technical facts:
 - The bridge runs on your machine. It starts the `claude` CLI (or `codex`) you
   already have, with your own login. Figmosha adds no server of its own and no
   extra account.
-- Each file has its own conversation per agent. It is saved, and it comes back
+- Each file has 1 to 8 chat tabs. A tab has its own conversation per agent. It is saved, and it comes back
   when you open the plugin again.
 - A message you send while the agent is busy waits and goes next, in order.
 - The model and the effort are picked in the plugin settings, so `/model`,
@@ -50,7 +50,7 @@ How it works, the HTTP routes and every error state are in
 
 ## What's new in 2.4.0
 
-- **Claude Code chat in the plugin.** One session per Figma file. See
+- **Claude Code chat in the plugin.** Up to 8 tabs per Figma file, one session each. See
   [The chat, technical notes](#the-chat-technical-notes).
 - **Settings page.** Interface scale, theme and language. The plugin texts
   switch between English and Ukrainian at once, and Claude replies in that
@@ -158,7 +158,7 @@ Each arrow carries a request out and its result back. Every open file running th
 - **Smart error hints** in responses — when a script fails with a known-pattern error, the response includes a `hint` field telling you how to fix it.
 - **Works while Figma is minimized.** WebSocket stays alive; JavaScript keeps executing in the background.
 - **Several agents, several files** — a queue per document, bounded waits, and a timeout interlock, so concurrent agents never interleave writes in one file.
-- **Claude Code chat** right in the plugin window, one session per Figma file. See [The chat, technical notes](#the-chat-technical-notes).
+- **Claude Code chat** right in the plugin window, up to 8 tabs per Figma file, one session each. See [The chat, technical notes](#the-chat-technical-notes).
 - **Auto-reconnect** in the plugin UI — restart the server and the plugin is back within 2 s.
 - **Tells you when to update** — re-run a plugin running old code, `git pull` when GitHub has a newer version.
 - **Tested without Figma** — fake plugins drive the real WebSocket: unit, stress, chaos and fuzz tests on Windows and Linux.
@@ -554,7 +554,7 @@ chain and tells you which link is broken.
 
 ```
 bridge.py              HTTP/WS server: routing, per-file queue, guard, version checks, error hints
-chat.py                The Claude chat: one `claude` process per file, history, photos, slash commands
+chat.py                The Claude chat: tabs, one `claude` process per tab, history, photos, slash commands
 figmosha.py            CLI client and subcommands
 start-bridge.sh        background bridge start / restart / --stop (macOS / Linux / WSL)
 start-bridge.ps1       detached launcher for native Windows (-Restart / -Stop)

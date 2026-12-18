@@ -5,11 +5,12 @@ Status: built. Tests: `tests/test_chat.py`, `tests/test_providers.py`, `tests/ch
 
 ## Idea
 
-One Figma file = one Claude Code session = one chat. The designer talks to
+One chat tab = one Claude Code session = one conversation. A Figma file has 1 to 8
+tabs (see Tabs), so several tasks can run in one file. The designer talks to
 Claude in the plugin window. Claude can do everything it does in a terminal,
 and its `figmosha.py` calls go to that same file.
 
-The bridge runs Claude headless, one long-lived process per file:
+The bridge runs Claude headless, one long-lived process per tab:
 
     claude -p --input-format stream-json --output-format stream-json \
            --verbose --include-partial-messages --model opus --effort medium \
@@ -31,7 +32,7 @@ Environment for the process:
 | var | value |
 |---|---|
 | `FIGMOSHA_TARGET` | the file's docSig, so `figmosha.py` needs no `-T` |
-| `FIGMOSHA_AGENT` | `chat` (shown in the file's queue) |
+| `FIGMOSHA_AGENT` | `chat: <tab title>` (shown in the file's queue). The title is the one at the start of the process |
 | `FIGMOSHA_FILE` | the file's name |
 
 cwd is `chat.WORKDIR` (default: the repo folder, so AGENTS.md is read).
@@ -94,6 +95,36 @@ Codex на комп'ютері з мостом. Встанови один із �
 The plugin shows the card `#cNoAgent` in place of the composer (in the chat, or in the welcome
 screen): both names, one install command for each, and Check again (`chat-detect`).
 
+## Tabs
+
+Each tab has its own process, queue, history, session id, Stop and `/clear`. Tabs work at
+the same time. Their `figmosha.py` calls go through the file's exec queue, so scripts never
+interleave. Two tabs that change the same layer: the last change wins.
+
+- The list is `DATA_DIR/tabs/<doc>.json`: `[{id, title, renamed}]` in order, at most `MAX_TABS` (8).
+  The first tab of a file has the id `main` and uses the storage key `<doc>`, so a chat from
+  before tabs is the first tab. The other tabs use the key `<doc>.<id>`. An id is not used twice.
+  With a broken list file the bridge shows `main` and the tabs whose history is on disk.
+- Title: from the first message. A rename (double click or F2, up to 60 characters) sets
+  `renamed`; then messages and `/clear` do not change it. An empty name brings the automatic one back.
+- Close: the tab leaves the list, the agent stops, and the history, the session ids and the
+  photos no other chat uses are deleted. Late events of that session write nothing. The
+  transcripts Claude Code keeps itself (`~/.claude/projects`) stay. After the last tab the
+  bridge adds a new empty one.
+- The agent, the model, the effort and the language are shared by all tabs.
+
+Socket messages from the plugin: `chat-load {lang, tabs: true, tab?}`, `chat-send {tab, ...}`,
+`chat-stop {tab}`, `chat-tab-new {lang}`, `chat-tab-rename {tab, title}`, `chat-tab-close {tab}`.
+`tabs: true` says that the window knows tabs. It gets the `tabs` event first, then the
+`history` of `tab` (no `tab`: the first one; an unknown one: only the list). A window that
+did not say it gets only the events of the first tab. No `tab` in a request means the first tab.
+
+In the window (`#tabs`, chat mode only) `tabs`, `activeTab` and `views` in `ui.html` keep the
+state. The open tab, the new reply marks and the drafts (text, photos, quote, answers)
+belong to the window, not to the bridge. A tab loads its history when it opens for the first
+time after a connect. A tab with messages asks before it closes. With an older bridge no
+`tabs` event comes: the panel stays hidden and messages have no `tab`.
+
 ## Module `chat.py`
 
 Imported by `bridge.py`; `build_app()` adds its routes and runs
@@ -101,15 +132,15 @@ Imported by `bridge.py`; `build_app()` adds its routes and runs
 
 Settings (tests override them):
 
-- `DATA_DIR` — `sessions.json` ({doc: session_id}), `history/<doc>.json`, `uploads/`,
+- `DATA_DIR` — `sessions.json` ({key: session_id}), `tabs/<doc>.json`, `history/<key>.json`, `uploads/`,
   `commands.json` (Claude's slash commands, one list for all files)
 - `CLAUDE_CMD` — default `["claude"]` (`FIGMOSHA_CLAUDE`)
 - `CODEX_CMD` — default `["codex"]` (`FIGMOSHA_CODEX`)
 - `settings.json` and `sessions-codex.json` in `DATA_DIR`, see Providers
 - `WORKDIR` — default the repo folder
 - `STOP_GRACE` — seconds to wait after an interrupt before killing the process
-- `HISTORY_LIMIT` — messages kept per file (memory and disk)
-- `SESSIONS` — {doc: Session}; a Session has `.proc` and `.busy`
+- `HISTORY_LIMIT` — messages kept per tab (memory and disk)
+- `SESSIONS` — {key: Session}; a Session has `.doc`, `.proc` and `.busy`. key is `<doc>` or `<doc>.<tab>`, see Tabs
 
 Functions:
 
@@ -134,22 +165,24 @@ the WebSocket stay the same.
 
 | route | body / query | answer |
 |---|---|---|
-| `GET /chat?doc=` | | `{ok, doc, messages, busy, activity, session, commands, lang, providers, settings, models}` |
+| `GET /chat?doc=&tab=` | | `{ok, doc, tab, tabs, messages, busy, activity, session, commands, lang, providers, settings, models}` |
 | `GET /chat/settings` | | `{ok, providers, settings, models}` |
 | `POST /chat/settings` | `{provider?, model?, effort?}` | the same shape; 400 with `error` on a bad value. Every tab gets a `settings` event |
 | `POST /chat/recheck` | | look for the agents again; the same shape; every tab gets a `settings` event; 409 if no plugin is open |
-| `POST /chat/send` | `{doc, text, images?, quote?, answer?, lang?}` | `{ok, id}`; 400 if no text and no image; 409 if no plugin is open on `doc` |
-| `POST /chat/stop` | `{doc}` | `{ok}`; harmless when idle |
+| `POST /chat/send` | `{doc, tab?, text, images?, quote?, answer?, lang?}` | `{ok, id}`; 400 if no text and no image; 409 if no plugin is open on `doc` |
+| `POST /chat/stop` | `{doc, tab?}` | `{ok}`; harmless when idle |
 | `GET /chat/uploads/<file>` | | the saved image; no path escape |
+
+No `tab` means the first tab; an unknown one is a 404 and starts nothing.
 
 `providers` is `[{id, name, path, model, models}]`, found ones only, Claude Code first. A model is
 `{id, name, efforts, default_effort}`. `models` is the same lists by provider id. `session` and
 `commands` are those of the current provider.
 
-`/status` gets `chat: {busy}` on each file that has a session.
+`/status` gets `chat: {busy}` on each file that has a session; busy means any of its tabs works.
 
 Message: `{id, from: me|claude|system, text, t, images?, quote?, answer?, actions?, questions?, error?}`.
-Ids grow per file and keep growing after a restart.
+Ids grow per tab and keep growing after a restart.
 
 - `images`: data URLs (png, jpeg, gif, webp). Saved to uploads, shown as
   `/chat/uploads/...`, sent to Claude as image blocks next to the text block.
@@ -227,7 +260,9 @@ is named; UI tests are checks in `tests/chat_dom.test.js` (function
 | Stop cannot be sent | toast Не вийшло зупинити; Stop works again | `errorStates` |
 | Bridge down at plugin start | send and Stop: toast Немає зв'язку з мостом; text stays | `errorStates`, `sending` |
 | Send throws on the socket | toast Не вийшло надіслати; text stays | `errorStates` |
-| Send refused by the bridge | toast Не вийшло надіслати; text comes back | `sending` |
+| Send refused by the bridge | toast Не вийшло надіслати; the text and the photos come back to their tab | `sending`, `tabDrafts` |
+| Send to a tab that is closed | 404; toast Цей чат уже закрито; the text goes to the open tab | `tabDrafts` |
+| A ninth tab | 409; plus is off, the tooltip and the toast say why | `tabAddClose` |
 | Broken data on the socket | nothing; no script error | `errorStates` |
 | Window has no file id yet | send is refused: toast Не вийшло надіслати | `test_window_without_a_file_id_is_refused_not_ignored` |
 | Chat code fails on the bridge | send refused; the plugin socket stays up | `test_a_chat_failure_does_not_drop_the_plugin_socket` |
@@ -245,8 +280,7 @@ is named; UI tests are checks in `tests/chat_dom.test.js` (function
 | clientStorage off in Figma | the plugin opens as the bar; the chat icon still works | `chat_ui.test.js` modeTests (storage off) |
 | Error note in the chat | red system row, no quote button | `errorStates` |
 
-Not covered on purpose: a turn has no timeout (the user stops it); a refused
-send puts the text back but not the photos; one stdout line over 64 MB is
+Not covered on purpose: a turn has no timeout (the user stops it); one stdout line over 64 MB is
 skipped; a WS message over 16 MB closes the socket (photos are shrunk first).
 
 ## Live events
@@ -254,10 +288,15 @@ skipped; a WS message over 16 MB closes the socket (photos are shrunk first).
 Pushed over the plugin WebSocket, only to tabs whose docSig is that file
 (two tabs of one file both get them):
 
-    {"type": "chat", "doc": "<docSig>", "event": {...}}
+    {"type": "chat", "doc": "<docSig>", "tab": "<tab id>", "event": {...}}
+
+`tabs` and `settings` are about the whole file and have no `tab`.
 
 | kind | fields | when |
 |---|---|---|
+| `tabs` | `tabs: [{id, title, renamed, busy, empty}], max` | the list or a busy state changed, and on `chat-load`. An empty title is a new chat |
+| `history` | the fields of `GET /chat`, `open?` | the answer to `chat-load`; with `open: true` the answer to `chat-tab-new`: the window opens that tab |
+| `refused` | `error, status, request` | a request was not taken; only to the asker. On 404 a `tabs` event comes before it |
 | `message` | `message` | a message is stored (mine, Claude's, system) |
 | `busy` | `busy` | a turn starts / ends |
 | `activity` | `text` | a tool call starts (stored entries also have `t`) |
@@ -368,11 +407,11 @@ window would drift by the panel size on every run. A bad value is ignored. Older
 
 Language. All UI texts live in `I18N = {uk, en}` in `ui.html` and go through
 `t(key, vars)`. A switch re-renders at once, sets `<html lang>`, and sends
-`{type: "chat-load", lang}` again. The bar status line (Connecting, New version)
+`{type: "chat-load", lang, tabs: true, tab}` again. The bar status line (Connecting, New version)
 stays English in both. code.js keeps lang too: the re-run hint follows it.
 The bridge gets lang on `chat-load` and `chat-send` (socket) and `/chat/send`
 (HTTP). A missing or bad lang keeps the doc's stored one (`uk` by default).
-Each doc keeps lang in `history/<doc>.json`, and `history` events carry it.
+Each tab keeps lang in its history file, and `history` events carry it.
 lang sets the system prompt line (Reply in Ukrainian / Reply in English) and the
 language of the bridge notes and errors. On a change the bridge closes Claude
 gently at the next turn and starts it again with `--resume`: the session stays.

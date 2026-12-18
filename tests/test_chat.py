@@ -504,7 +504,7 @@ def test_session_is_pointed_at_its_own_figma_file(chat_env):
                 await idle_with(c, "dBanner", 1)
         s = starts(chat_env)[0]
         assert s["env"]["FIGMOSHA_TARGET"] == "dBanner"   # figmosha.py calls go to this file
-        assert s["env"]["FIGMOSHA_AGENT"] == "chat"        # shown in the file's queue
+        assert s["env"]["FIGMOSHA_AGENT"] == "chat: say ok"        # shown in the file's queue
         assert s["env"]["FIGMOSHA_FILE"] == "Banner"       # the file's name, for Claude to read
         assert Path(s["cwd"]).resolve() == chat.WORKDIR.resolve()
     run(go())
@@ -1819,7 +1819,8 @@ def test_a_broken_socket_does_not_stop_events_to_the_others(monkeypatch):
         with_peers(monkeypatch, (bad, "x"), (good, "x"))
         s = chat.Session("dA")
         await s.push({"kind": "busy", "busy": True})
-        assert good.got == [{"type": "chat", "doc": "dA", "event": {"kind": "busy", "busy": True}}]
+        assert good.got == [{"type": "chat", "doc": "dA", "tab": "main",
+                             "event": {"kind": "busy", "busy": True}}]
     run(go())
 
 
@@ -2034,7 +2035,6 @@ def test_stop_on_an_idle_session_pushes_nothing(monkeypatch):
         with_peers(monkeypatch, (p, "x"))
         s = chat.session("dA")
         await chat.stop("dA")
-        await chat.stop("dNobody")                         # no session at all
         assert p.got == [] and s.stopping is False
         assert chat.status_of("dA") == {"busy": False} and chat.status_of("dNobody") is None
     run(go())
@@ -2210,4 +2210,208 @@ def test_http_edges_of_send_stop_and_uploads():
             assert r.status == 404 and (await r.json())["error"] == "not found"
             r = await c.get("/chat/uploads/x.png")
             assert r.status == 404 and (await r.json())["error"] == "bad file name"
+    run(go())
+
+
+# ─── chat tabs: several conversations in one file ─────────────────────────
+
+class TabbedWindow(Tab):
+    """A plugin window that shows the tab panel."""
+
+    def __init__(self, client, doc):
+        super().__init__(client, doc)
+        self.raw = []
+
+    async def _pump(self):
+        async for msg in self.ws:
+            m = json.loads(msg.data) if msg.type == aiohttp.WSMsgType.TEXT else {}
+            if m.get("type") == "chat":
+                self.raw.append(m)
+
+    async def say(self, mtype, **kw):
+        await self.ws.send_str(json.dumps({"type": mtype, **kw}))
+
+    async def load(self, **kw):
+        await self.say("chat-load", lang="uk", tabs=True, **kw)
+        await until(lambda: self.tabs(), what="the tab list")
+
+    def of(self, kind, tab=None):
+        return [m["event"] for m in self.raw if m["event"]["kind"] == kind and tab in (None, m.get("tab"))]
+
+    def tabs(self):
+        return (self.of("tabs") or [{"tabs": []}])[-1]["tabs"]
+
+    def ids(self):
+        return [t["id"] for t in self.tabs()]
+
+    async def new(self):
+        n = len(self.ids())
+        await self.say("chat-tab-new", lang="uk")
+        await until(lambda: len(self.ids()) == n + 1 and self.of("history", self.ids()[-1]), what="a new tab")
+        return self.ids()[-1]
+
+    def texts(self, tab, frm):
+        return [e["message"]["text"] for e in self.of("message", tab) if e["message"]["from"] == frm]
+
+    def busy(self, tab):
+        return next(t["busy"] for t in self.tabs() if t["id"] == tab)
+
+
+def test_the_chat_a_file_already_has_becomes_its_first_tab():
+    async def go():
+        async with bridge_client() as c:
+            await send(c, "dA", "say старе")
+            await idle_with(c, "dA", 1)
+        chat.reset()
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            assert [(t["title"], t["empty"], t["busy"]) for t in w.tabs()] == [("say старе", False, False)]
+            h = await until(lambda: w.of("history", w.ids()[0]), what="history")
+            assert [m["text"] for m in h[-1]["messages"]] == ["say старе", "старе"]
+    run(go())
+
+
+def test_two_tabs_work_at_once_and_keep_their_own_history(chat_env):
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            a, b = w.ids()[0], await w.new()
+            await w.say("chat-send", tab=a, text="hold перша")
+            await until(lambda: len(starts(chat_env)) == 1 and w.busy(a), what="the first agent")
+            await w.say("chat-send", tab=b, text="say друга")
+            await until(lambda: w.texts(b, "claude") and not w.busy(b), what="the second tab's reply")
+            assert w.busy(a) and not w.texts(a, "claude")       # the first one still works
+            release(chat_env)
+            await until(lambda: w.texts(a, "claude") and not w.busy(a), what="the first tab's reply")
+            assert w.texts(a, "me") == ["hold перша"] and w.texts(b, "me") == ["say друга"]
+            assert w.texts(b, "claude") == ["друга"]
+            assert chat.session("dA", a).session_id != chat.session("dA", b).session_id
+            assert [s["env"]["FIGMOSHA_AGENT"] for s in starts(chat_env)] == ["chat: hold перша", "chat: say друга"]
+            assert {s["env"]["FIGMOSHA_TARGET"] for s in starts(chat_env)} == {"dA"}
+    run(go())
+
+
+def test_stop_and_clear_touch_only_their_tab(chat_env):
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            a, b = w.ids()[0], await w.new()
+            await w.say("chat-send", tab=b, text="say друга")
+            await until(lambda: w.texts(b, "claude") and not w.busy(b), what="the second tab's reply")
+            kept = chat.session("dA", b).session_id
+            await w.say("chat-send", tab=a, text="hold перша")
+            await until(lambda: len(starts(chat_env)) == 2, what="the first agent")
+            await w.say("chat-stop", tab=b)
+            await w.say("chat-send", tab=b, text="/clear")
+            await until(lambda: chat.session("dA", b).session_id is None, what="/clear in the second tab")
+            assert kept and w.busy(a)
+            await w.say("chat-stop", tab=a)
+            await until(lambda: not w.busy(a), what="stop in the first tab")
+    run(go())
+
+
+def test_tabs_come_back_after_a_bridge_restart(chat_env):
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            b = await w.new()
+            await w.say("chat-send", tab=b, text="say друга")
+            await until(lambda: w.texts(b, "claude") and not w.busy(b), what="a reply")
+            await w.say("chat-tab-rename", tab=w.ids()[0], title="  Іконки\n ")
+            await until(lambda: w.tabs()[0]["renamed"], what="the new name")
+            before, sid = w.tabs(), chat.session("dA", b).session_id
+        chat.reset()
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load(tab=b)
+            assert w.tabs() == before and [t["title"] for t in before] == ["Іконки", "say друга"]
+            h = await until(lambda: w.of("history", b), what="the history of the open tab")
+            assert [m["text"] for m in h[-1]["messages"]] == ["say друга", "друга"]
+            await w.say("chat-send", tab=b, text="say далі")
+            await until(lambda: w.texts(b, "claude"), what="a reply")
+            assert sid in starts(chat_env)[-1]["argv"]          # the same conversation goes on
+    run(go())
+
+
+def test_a_tab_name_is_by_hand_or_from_the_first_message():
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            a = w.ids()[0]
+            assert w.tabs()[0]["title"] == ""
+            await w.say("chat-tab-rename", tab=a, title="x" * 500)
+            await until(lambda: w.tabs()[0]["renamed"], what="a name")
+            assert len(w.tabs()[0]["title"]) == chat.TITLE_LIMIT
+            await w.say("chat-send", tab=a, text="say привіт")
+            await until(lambda: w.texts(a, "claude"), what="a reply")
+            assert w.tabs()[0]["renamed"]                       # a message does not replace it
+            await w.say("chat-tab-rename", tab=a, title="  ")
+            await until(lambda: not w.tabs()[0]["renamed"], what="the automatic name")
+            assert w.tabs()[0]["title"] == "say привіт"
+    run(go())
+
+
+def test_closing_a_working_tab_ends_its_agent_and_deletes_its_data(chat_env):
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            a, b = w.ids()[0], await w.new()
+            await w.say("chat-send", tab=b, text="hold друга", images=[f"data:image/png;base64,{PNG}"])
+            await until(lambda: len(starts(chat_env)) == 1 and chat.session("dA", b).proc, what="the agent")
+            s = chat.session("dA", b)
+            proc, files = s.proc, lambda: [f for f in chat.DATA_DIR.rglob("*") if b in f.name]
+            assert files() and list(chat._uploads().iterdir())
+            await w.say("chat-tab-close", tab=b)
+            await until(lambda: w.ids() == [a], what="the tab gone")
+            await until(lambda: proc.returncode is not None and not chat.CLOSING, what="the agent gone")
+            assert not files() and not list(chat._uploads().iterdir())
+            n = len(w.raw)
+            await w.say("chat-send", tab=b, text="say пізно")   # a window that did not know yet
+            await until(lambda: w.of("refused"), what="a refusal")
+            assert w.of("refused")[-1]["status"] == 404 and w.raw[n]["event"]["kind"] == "tabs"
+    run(go())
+
+
+def test_closing_the_last_tab_leaves_a_new_empty_one():
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            a = w.ids()[0]
+            await w.say("chat-send", tab=a, text="say привіт")
+            await until(lambda: w.texts(a, "claude") and not w.busy(a), what="a reply")
+            await w.say("chat-tab-close", tab=a)
+            await until(lambda: w.ids() and w.ids() != [a], what="the new tab")
+            assert len(w.ids()) == 1 and w.tabs()[0]["empty"]
+            assert (await history(c, "dA"))["messages"] == []
+    run(go())
+
+
+def test_a_file_has_a_limit_of_tabs():
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w:
+            await w.load()
+            for _ in range(chat.MAX_TABS - 1):
+                await w.new()
+            await w.say("chat-tab-new")
+            await until(lambda: w.of("refused"), what="a refusal")
+            assert w.of("refused")[-1]["request"] == "chat-tab-new" and len(w.ids()) == chat.MAX_TABS
+            assert w.of("tabs")[-1]["max"] == chat.MAX_TABS
+    run(go())
+
+
+def test_an_older_plugin_and_http_without_a_tab_use_the_first_tab():
+    async def go():
+        async with bridge_client() as c, TabbedWindow(c, "dA") as w, Tab(c, "dA") as old:
+            await w.load()
+            a, b = w.ids()[0], await w.new()
+            await w.say("chat-send", tab=b, text="say друга")
+            await until(lambda: w.texts(b, "claude") and not w.busy(b), what="a reply")
+            assert old.events == []                             # it has no place for another tab
+            assert (await send(c, "dA", "say перша"))[0] == 200
+            await until(lambda: w.texts(a, "claude"), what="a reply in the first tab")
+            assert "tabs" not in old.kinds() and "message" in old.kinds()
+            r = await c.get("/chat", params={"doc": "dA", "tab": b})
+            assert [m["text"] for m in (await r.json())["messages"]] == ["say друга", "друга"]
+            assert (await c.get("/chat", params={"doc": "dA", "tab": "nope"})).status == 404
+            assert (await c.post("/chat/stop", json={"doc": "dA", "tab": "nope"})).status == 404
+            assert (await send(c, "dA", "say x", tab="nope"))[0] == 404
     run(go())

@@ -978,7 +978,7 @@ def test_codex_new_thread_argv_env_and_prompt(chat_env, monkeypatch):
         dev = next(v for v in x["config"] if v.startswith("developer_instructions="))
         assert "Reply in Ukrainian" in dev and "Banner" in dev
         assert Path(x["cwd"]).resolve() == chat.WORKDIR.resolve()
-        assert x["env"]["FIGMOSHA_TARGET"] == "dBanner" and x["env"]["FIGMOSHA_AGENT"] == "chat"
+        assert x["env"]["FIGMOSHA_TARGET"] == "dBanner" and x["env"]["FIGMOSHA_AGENT"] == "chat: say привіт"
         assert x["env"]["FIGMOSHA_FILE"] == "Banner"
         for k in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_CI", "CLAUDECODE"):
             assert x["env"][k] is None, k

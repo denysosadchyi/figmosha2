@@ -101,7 +101,7 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 REPO = "denysosadchyi/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
 UPDATE_FIRST_DELAY = 5       # seconds: let the plugins reconnect first
@@ -604,7 +604,7 @@ async def plugin_ws_handler(request: web.Request):
                 await _send_update(ws)
                 await _broadcast_peers()
                 continue
-            if mtype in ("chat-load", "chat-send", "chat-stop") or mtype in chat.SETTINGS_TYPES:
+            if mtype in chat.TYPES or mtype in chat.SETTINGS_TYPES:
                 await _chat_from_plugin(ws, conn_id, m)
                 continue
             if mtype == "pong":
@@ -1167,11 +1167,11 @@ async def root_handler(request: web.Request) -> web.Response:
             "GET /targets": "{files: [{name, fileKey, conn}]}",
             "POST /clear": "{target} -> drop a file's abandoned-script interlock after a 504",
             "WS /plugin": "Figma plugin connects here (one per open file)",
-            "GET /chat?doc=": ("a file's agent chat: {messages, busy, activity, session, commands, "
+            "GET /chat?doc=&tab=": ("a chat tab of a file (no tab: the first): {tabs, messages, busy, activity, session, commands, "
                                "providers, settings, models}"),
-            "POST /chat/send": ("{doc, text, images?, quote?, answer?, lang?} -> {ok, id}, "
+            "POST /chat/send": ("{doc, tab?, text, images?, quote?, answer?, lang?} -> {ok, id}, "
                                 "or 409 if no plugin is open on doc"),
-            "POST /chat/stop": "{doc} -> interrupt the agent in that file's chat",
+            "POST /chat/stop": "{doc, tab?} -> interrupt the agent in that chat",
             "GET /chat/settings": "{ok, providers, settings: {provider, model, effort}, models}",
             "POST /chat/settings": "{provider?, model?, effort?} -> the same shape, or 400",
             "POST /chat/recheck": "look for Claude Code and Codex again -> the same shape",
@@ -1193,42 +1193,21 @@ async def _chat_from_plugin(ws, conn_id, m):
     """Chat requests over the plugin socket (the UI iframe has no CORS for fetch)."""
     doc = (PLUGINS.get(conn_id) or {}).get("docSig")
 
-    async def refuse(error):
-        # The UI shows a toast and puts the text back: a send is never silently lost.
-        try:
-            await ws.send_str(json.dumps({"type": "chat", "doc": doc, "event": {
-                "kind": "refused", "error": error}}))
-        except Exception:
-            pass
-
     if m["type"] in chat.SETTINGS_TYPES:
         try:
             await chat.from_plugin(ws, doc, m)
         except Exception as e:
             print(f"[chat] {m['type']} failed: {e!r}")
         return
-    if not chat.valid_doc(doc):
-        if m["type"] == "chat-send":
-            await refuse("this window has no file id yet")
-        return
     try:
-        if m["type"] == "chat-send":
-            status, out = await chat.send(doc, m)
-            if status != 200:
-                await refuse(out.get("error"))
-        elif m["type"] == "chat-stop":
-            await chat.stop(doc)
-        else:
-            st = chat.state(doc, m.get("lang"))
-            await ws.send_str(json.dumps({"type": "chat", "doc": doc, "event": {
-                "kind": "history", "messages": st["messages"], "busy": st["busy"],
-                "activity": st["activity"], "commands": st["commands"], "lang": st["lang"],
-                **{k: st[k] for k in ("providers", "settings", "models") if k in st}}},
-                ensure_ascii=False))
+        if chat.valid_doc(doc):
+            await chat.chat_from_plugin(ws, doc, m)
+        elif m["type"] == "chat-send":
+            await chat.refuse(ws, doc, m["type"], None, "this window has no file id yet", 400)
     except Exception as e:   # a chat failure must not drop the plugin socket
         print(f"[chat] {m['type']} failed: {e!r}")
         if m["type"] == "chat-send":
-            await refuse(str(e))
+            await chat.refuse(ws, doc, m["type"], m.get("tab"), str(e))
 
 
 def build_app() -> web.Application:

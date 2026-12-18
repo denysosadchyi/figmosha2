@@ -113,6 +113,42 @@
   html.settings-open #setbtn { background:var(--accent-soft); color:var(--accent); }
   html.settings-open body.chatmode #chatbtn { background:transparent; color:var(--muted); }
 
+  /* chat tabs under the header: several conversations in one file (docs/CHAT.md, Tabs) */
+  #tabs { display:none; flex:none; align-items:center; gap:2px; height:32px; padding:0 4px 0 6px; background:var(--surface); box-shadow:inset 0 -1px var(--line); }
+  body.chatmode #tabs:not([hidden]) { display:flex; }
+  html.settings-open #tabs, html.welcome-open #tabs, html.onboard-open #tabs { display:none !important; }
+  .tlist { flex:0 1 auto; min-width:0; display:flex; gap:2px; overflow-x:auto; overscroll-behavior:contain; scrollbar-width:none; }
+  .tlist::-webkit-scrollbar { display:none; }
+  .tab { position:relative; flex:none; max-width:136px; height:24px; display:flex; align-items:center; border-radius:var(--r-sm); color:var(--muted); }
+  .tab:hover { background:var(--hover); }
+  .tab.on { background:var(--accent-soft); color:var(--accent); }
+  .tname { flex:1; min-width:0; height:100%; display:flex; align-items:center; gap:5px; padding:0 2px 0 8px; border:0; border-radius:inherit; background:none; color:inherit; font:inherit; font-size:11px; font-weight:600; cursor:pointer; }
+  .tname span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tname i { display:none; flex:none; width:6px; height:6px; border-radius:50%; background:var(--accent); }
+  .tab.unread .tname i, .tab.busy .tname i { display:block; }
+  .tab.busy .tname i { background:var(--warn); animation:cpulse 1.2s ease-in-out infinite; }
+  .tx, #tabNew { flex:none; width:20px; height:20px; margin-right:2px; padding:0; border:0; border-radius:var(--r-sm); display:inline-flex; align-items:center; justify-content:center; background:none; color:inherit; cursor:pointer; }
+  .tx { opacity:.6; }
+  .tx svg { width:16px; height:16px; }
+  .tx:hover { opacity:1; background:var(--accent-soft-hover); }
+  .tx[hidden] { display:none; }
+  .tab.solo .tname { padding-right:8px; }
+  #tabNew { width:24px; height:24px; margin:0; color:var(--muted); }
+  #tabNew svg { width:14px; height:14px; }
+  #tabNew:hover { background:var(--hover); color:var(--text); }
+  #tabNew[aria-disabled=true] { opacity:.4; cursor:default; }
+  .tname:focus-visible, .tx:focus-visible, #tabNew:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .tab.edit { flex:none; width:148px; background:var(--sunken); }
+  .tab.edit .tname, .tab.edit .tx { display:none; }
+  .tedit { width:100%; height:100%; min-width:0; padding:0 8px; border:0; border-radius:inherit; background:none; color:var(--text); font:inherit; font-size:11px; font-weight:600; outline:2px solid var(--accent); outline-offset:-2px; }
+  #tabAsk { position:fixed; inset:0; z-index:9; display:flex; align-items:center; justify-content:center; padding:16px; background:var(--scrim); }
+  #tabAsk[hidden] { display:none; }
+  .tcard { width:100%; max-width:300px; padding:16px; border-radius:var(--r-window); background:var(--raised); box-shadow:var(--pop-shadow); color:var(--text); font-size:13px; line-height:1.45; }
+  .tcard h3 { margin:0 0 6px; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+  .tcard p { margin:0 0 14px; font-size:12px; color:var(--muted); }
+  .tcard div { display:flex; gap:8px; }
+  @media (prefers-reduced-motion:reduce) { .tab.busy .tname i { animation:none; } }
+
   /* settings page: replaces the chat while open */
   #settings { display:none; flex:1; min-height:0; flex-direction:column; padding:8px 12px 16px; overflow-y:auto; font-size:13px; color:var(--text); background:var(--surface); }
   html.settings-open body.chatmode #settings { display:flex; }
@@ -431,6 +467,11 @@
     <button id="chatbtn" type="button" title="Чат з Claude" aria-label="Чат з Claude"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2S2 6.477 2 12c0 1.6.376 3.112 1.043 4.453c.178.356.237.763.134 1.148l-.595 2.226a1.3 1.3 0 0 0 1.591 1.592l2.226-.596a1.63 1.63 0 0 1 1.149.133A9.96 9.96 0 0 0 12 22Z"/><path stroke-linecap="round" d="M8 10.5h8M8 14h5.5"/></g></svg><i></i></button>
   </div>
   </div>
+  <nav id="tabs" aria-label="Чати файлу" hidden>
+    <div class="tlist" id="tabList" role="tablist" aria-label="Чати файлу"></div>
+    <button id="tabNew" type="button" title="Новий чат" aria-label="Новий чат"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" d="M12 5v14M5 12h14"/></svg></button>
+  </nav>
+  <div id="tabAsk" hidden></div>
   <section id="chat" aria-label="Чат з Claude">
     <div class="msgs" id="cMsgs" aria-live="polite"></div>
     <div class="toast" id="cToast" role="status"></div>
@@ -690,6 +731,11 @@ const I18N = {
     naTitle: "Потрібен агент",
     naText: "Чат працює з Claude Code або Codex. Встанови один із них на комп'ютері з мостом.",
     naLogin: "Потім увійди в нього в терміналі.", naCheck: "Перевірити ще раз", naNone: "Агента ще не знайдено.",
+    tabs: "Чати файлу", tabNew: "Новий чат", tabClose: "Закрити чат", tabName: "Назва чату",
+    tabFull: "У файлі може бути до {n} чатів. Закрий один, щоб додати новий", tabGone: "Цей чат уже закрито",
+    tabBusy: "працює", tabUnread: "є нова відповідь",
+    askTitle: "Закрити чат?", askText: "Розмова видалиться назавжди. Зміни у Figma залишаться.",
+    askBusy: "Claude ще працює тут і зупиниться.", askYes: "Закрити", askNo: "Залишити",
   },
   en: {
     connecting: "Connecting…", connected: "connected", error: "Error", reconnecting: "Reconnecting…",
@@ -718,6 +764,11 @@ const I18N = {
     naTitle: "An agent is needed",
     naText: "The chat works with Claude Code or Codex. Install one of them on the bridge computer.",
     naLogin: "Then log in to it in a terminal.", naCheck: "Check again", naNone: "No agent found yet.",
+    tabs: "Chats of this file", tabNew: "New chat", tabClose: "Close the chat", tabName: "Chat name",
+    tabFull: "A file can have up to {n} chats. Close one to add a new one", tabGone: "This chat is closed",
+    tabBusy: "working", tabUnread: "new reply",
+    askTitle: "Close the chat?", askText: "The conversation is deleted for good. Changes in Figma stay.",
+    askBusy: "Claude still works here and will stop.", askYes: "Close", askNo: "Keep",
   },
 };
 let uiLang = "uk";
@@ -738,6 +789,7 @@ const I18N_DOM = [
   ['#sTheme option[value="system"]', "text", "themeSystem"], ['#sTheme option[value="light"]', "text", "themeLight"],
   ['#sTheme option[value="dark"]', "text", "themeDark"], ["#sLangH", "text", "lang"],
   ["#sAgentH", "text", "agent"], ["#sModelH", "text", "model"], ["#sEffortH", "text", "effort"],
+  ["#tabs", "aria-label", "tabs"], ["#tabList", "aria-label", "tabs"],
 ];
 // Parts built from code re-render here on a language switch.
 const LANG_HOOKS = [];
@@ -768,7 +820,10 @@ function sendHello() {
       fileKey: identity.fileKey, name: identity.name, docSig: identity.docSig,
     }));
   } catch (e) {}
-  chatLoad();  // the bridge now knows this file: ask for its chat
+  // The bridge now knows this file: ask for its chat. The other tabs load again when they open.
+  chatFresh = adding = false; closing.clear();
+  Object.keys(views).forEach((id) => { views[id].fresh = false; });
+  chatLoad();
 }
 
 // Kept for debugging via the plugin console — no longer rendered in the UI.
@@ -821,7 +876,7 @@ function render() {
   iconEl.setAttribute("aria-label", label);
   document.body.className = (failed ? "err" : stale ? "ok outdated" : offer ? "ok update" : state)
     + (multi ? " multi" : "") + (busy ? " busy" : "")
-    + (uiMode === "chat" ? " chatmode" : "") + (unread ? " unread" : "") + (chat.busy ? " cbusy" : "");
+    + (uiMode === "chat" ? " chatmode" : "") + (unread || (uiMode !== "chat" && unreadTabs.size) ? " unread" : "") + (anyBusy() ? " cbusy" : "");
 }
 
 // A failed exec turns the status icon red for 2s, then it goes back to normal.
@@ -919,7 +974,7 @@ function connect() {
       render();
       renderChat();
     } else if (msg.type === "chat") {
-      if (msg.doc === identity.docSig) chatEvent(msg.event);
+      if (msg.doc === identity.docSig) chatEvent(msg.event, msg.tab);
     } else if (msg.type === "peers") {
       setPeers({ index: msg.index, total: msg.total });
     }
@@ -997,7 +1052,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-// ─── Chat view: one Claude Code session for this file (docs/CHAT.md) ───────
+// ─── Chat view: one Claude Code session per chat tab (docs/CHAT.md) ────────
 // Everything goes over the plugin socket (chat-load / chat-send / chat-stop);
 // fetch from this iframe would hit CORS. Images load from the bridge by URL.
 const BRIDGE = "http://localhost:8787";
@@ -1011,7 +1066,18 @@ let welcomeOn = false;  // the welcome screen is open (see showWelcome)
 let onboardOn = false;  // the first-run onboarding is open (see showOnboard)
 let unread = false;
 let busySince = 0, stopping = false;
-let quoteId = null, attached = [], qDraft = {}, lastSent = null, focusNext = null;
+let quoteId = null, attached = [], qDraft = {}, focusNext = null;
+// Tabs. The variables above hold the open tab; keepView() and showView() swap them.
+// tabs null: an older bridge with one chat per file, so no panel and no tab ids.
+let tabs = null, tabMax = 0, activeTab = null, chatFresh = false;
+const views = {};              // tab id -> the state of a tab that is not open
+const unreadTabs = new Set();
+const lastSent = {};           // tab id -> the last message, until the bridge stores it
+let adding = false;            // "+" was pressed, the new tab is on its way
+const closing = new Set();
+const tabOf = (id) => tabs && tabs.find((x) => x.id === id);
+const withTab = (m) => (tabs ? Object.assign(m, { tab: activeTab }) : m);
+const anyBusy = () => chat.busy || !!(tabs && tabs.some((x) => x.busy));
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12.5l4.5 4.5L19 7"/></svg>';
 const QUOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.5 17L4.5 12L9.5 7M4.5 12L14.5 12C16.1667 12 19.5 13 19.5 17"/></svg>';
 const SEND_SVG = $c("cSend").innerHTML;
@@ -1022,12 +1088,12 @@ const quoteText = (m) => (m.text || "").trim().replace(/\s+/g, " ") || ((m.image
 
 function chatSend(body) {
   if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t("noBridge")); return false; }
-  try { ws.send(JSON.stringify(Object.assign({ type: "chat-send" }, body))); } catch (e) { toast(t("notSent")); return false; }
+  try { ws.send(JSON.stringify(withTab(Object.assign({ type: "chat-send" }, body)))); } catch (e) { toast(t("notSent")); return false; }
   return true;
 }
 function chatLoad() {
   if (!ws || ws.readyState !== WebSocket.OPEN || !identity.docSig) return;
-  try { ws.send(JSON.stringify({ type: "chat-load", lang: uiLang })); } catch (e) {}  // lang: the chat language
+  try { ws.send(JSON.stringify(withTab({ type: "chat-load", lang: uiLang, tabs: true }))); } catch (e) {}  // lang: the chat language
 }
 
 let toastTimer = null;
@@ -1036,32 +1102,261 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 2600);
 }
 
-function chatEvent(ev) {
+// One bridge event on the state of one tab: {chat, busySince, stopping}.
+function stepChat(v, ev) {
+  const was = v.chat;
+  v.chat = C.reduce(was, ev);
+  if (ev.kind === "history" && agentProvider() === "codex") v.chat = Object.assign({}, v.chat, { commands: was.commands });  // keep the Claude list
+  if (v.chat.busy && !was.busy) v.busySince = ev.kind === "history" && v.chat.activity.length ? v.chat.activity[0].t * 1000 : Date.now();
+  if (!v.chat.busy || ev.kind === "history") v.stopping = false;  // fresh history: a stop may not have arrived
+}
+function chatEvent(ev, tab) {
   if (!ev) return;
-  if (ev.kind === "refused") {
-    toast(t("notSent"));
-    if (lastSent && !cInput.value) { cInput.value = lastSent.text || ""; grow(cInput); }
-    return;
-  }
+  if (ev.kind === "tabs") { tabsEvent(ev); return; }
+  if (ev.kind === "refused") { refusedEvent(ev, tab); return; }
   if (ev.kind === "settings" || ev.kind === "providers") {
     agentEvent(ev); syncAgentName();
     if (ev.commands && agentProvider() !== "codex") chat = C.reduce(chat, { kind: "commands", commands: ev.commands });
     renderCmds();
     return;
   }
-  const was = chat;
-  chat = C.reduce(chat, ev);
   if (ev.kind === "history") {
+    if (!tab && tabs) dropTabs();      // the bridge went back to a version without tabs
     if (ev.providers !== undefined || ev.settings) { agentEvent(ev); syncAgentName(); }
-    if (agentProvider() === "codex") chat = Object.assign({}, chat, { commands: was.commands });  // keep the Claude list
+    if (ev.open && tab !== activeTab && tabOf(tab)) { adding = false; switchTab(tab, { load: false, focus: true }); }
   }
-  if (chat.busy && !was.busy) { busySince = ev.kind === "history" && chat.activity.length ? chat.activity[0].t * 1000 : Date.now(); }
-  if (!chat.busy || ev.kind === "history") stopping = false;  // fresh history: a stop may not have arrived
+  const here = !tabs || !tab || tab === activeTab, meta = tabOf(tab);
+  if (!here && !meta) return;          // a late event of a closed tab
+  const key = tab || "";
+  if (ev.kind === "message" && ev.message) {
+    if (ev.message.from !== "me") { if (meta && (!here || uiMode !== "chat")) unreadTabs.add(tab); }
+    else if (lastSent[key] && lastSent[key].text === ev.message.text) delete lastSent[key];   // stored
+  }
+  if (ev.kind === "busy" && meta) meta.busy = !!ev.busy;
+  if (!here) {
+    const v = views[tab];
+    // A tab that never opened has no list to add to: the bridge sends all of it on the first open.
+    if (v && (v.fresh || ev.kind === "history")) { stepChat(v, ev); if (ev.kind === "history") v.fresh = true; }
+    render(); renderTabs();
+    return;
+  }
+  if (ev.kind === "history") chatFresh = true;
+  const v = { chat, busySince, stopping };
+  stepChat(v, ev);
+  ({ chat, busySince, stopping } = v);
   if (ev.kind === "message" && ev.message.from !== "me" && uiMode !== "chat") unread = true;
   render();
+  renderTabs();
   renderChat();
   renderCmds();
 }
+// The bridge did not take a request. The text and the photos of a message go back to their tab,
+// or to the open one when that tab is closed.
+function refusedEvent(ev, tab) {
+  const gone = !!tabs && !!tab && !tabOf(tab);
+  if (ev.request === "chat-tab-new") adding = false;
+  if (ev.request === "chat-tab-close") closing.delete(tab);
+  toast(ev.request === "chat-tab-new" && ev.status === 409 ? t("tabFull", { n: tabMax }) : ev.status === 404 ? t("tabGone") : t("notSent"));
+  if (ev.request && ev.request !== "chat-send") return;
+  const key = tab || "", body = lastSent[key];
+  if (!body) return;
+  delete lastSent[key];
+  const images = body.images || [];
+  if (tabs && tab && !gone && tab !== activeTab) {
+    const v = views[tab];
+    if (v && !v.text) v.text = body.text || "";
+    if (v && !v.attached.length) v.attached = images.slice();
+    return;
+  }
+  if (!cInput.value) cInput.value = body.text || "";
+  else if (gone && body.text) cInput.value += "\n" + body.text;
+  if (!attached.length && images.length) { attached = images.slice(); renderAtt(); }
+  grow(cInput);
+}
+
+// ── tabs: several conversations in one file ──
+// The bridge keeps the list and sends all of it on every change ("tabs"). Which tab is open,
+// the drafts and the new reply marks belong to this window only.
+const emptyView = () => ({ chat: C.initialState(), busySince: 0, stopping: false, text: "", quoteId: null,
+                           attached: [], qDraft: {}, stick: true, top: 0, fresh: false });
+function keepView() {
+  views[activeTab] = { chat, busySince, stopping, text: cInput.value, quoteId, attached, qDraft,
+                       stick: chatStick, top: cMsgs.scrollTop, fresh: chatFresh };
+}
+function switchTab(id, { load = true, focus = false } = {}) {
+  if (id === activeTab) { if (focus && uiMode === "chat") cInput.focus(); return; }
+  if (tabOf(activeTab)) keepView();
+  const v = views[id] || emptyView(), commands = chat.commands;
+  delete views[id];
+  activeTab = id;
+  ({ chat, busySince, stopping, attached, qDraft } = v);
+  if (commands.length) chat = Object.assign({}, chat, { commands });   // the same list for every tab
+  chatFresh = v.fresh; focusNext = null; cmdShut = null;
+  cInput.value = v.text; grow(cInput);
+  renderAtt(); setQuote(v.quoteId, false);
+  if (uiMode === "chat") unreadTabs.delete(id);
+  if (load && !chatFresh) chatLoad();
+  render(); renderTabs();
+  cMsgs._html = null; cMsgs._seen = true;
+  chatStick = v.stick;
+  renderChat(); renderCmds();
+  if (!v.stick) { autoTop = Infinity; cMsgs.scrollTop = v.top; }
+  const el = tabEl(id);
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (focus && uiMode === "chat") cInput.focus();
+}
+function tabsEvent(ev) {
+  const list = (ev.tabs || []).filter((x) => x && x.id), old = tabs || [];
+  if (!list.length) return;
+  if (tabs && list.length > old.length) adding = false;
+  tabs = list.map((x) => Object.assign({}, x)); tabMax = ev.max || 0;
+  Object.keys(views).forEach((id) => { if (!tabOf(id)) delete views[id]; });
+  [...unreadTabs].forEach((id) => { if (!tabOf(id)) unreadTabs.delete(id); });
+  if (asking && !tabOf(asking)) askClose(null);
+  if (activeTab === null) activeTab = tabs[0].id;       // its history comes right after this event
+  else if (!tabOf(activeTab)) {
+    const i = old.findIndex((x) => x.id === activeTab), near = old.slice(i + 1).concat(old.slice(0, Math.max(i, 0)).reverse());
+    const next = near.find((x) => tabOf(x.id)) || tabs[0];
+    // Closed in another window or on an older list: an unsent text must not go with it.
+    const text = closing.has(activeTab) ? "" : cInput.value, photos = closing.has(activeTab) ? [] : attached;
+    switchTab(next.id);
+    if (text && !cInput.value) { cInput.value = text; grow(cInput); }
+    if (photos.length && !attached.length) { attached = photos; renderAtt(); }
+  }
+  render(); renderTabs(); renderChat();
+}
+function dropTabs() {
+  tabs = null; activeTab = null; unreadTabs.clear(); renaming = null;
+  Object.keys(views).forEach((id) => delete views[id]);
+  askClose(null); renderTabs();
+}
+function tabSend(m) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t("noBridge")); return false; }
+  try { ws.send(JSON.stringify(m)); } catch (e) { toast(t("notSent")); return false; }
+  return true;
+}
+const tabList = $c("tabList"), tabNew = $c("tabNew"), tabAsk = $c("tabAsk");
+const tabTitle = (x) => x.title || t("tabNew");
+const tabEl = (id) => [...tabList.children].find((x) => x.dataset.tab === id);
+let renaming = null, asking = null;
+// The elements stay between renders: a double click, the focus and an open name field survive an event.
+function renderTabs() {
+  $c("tabs").hidden = !tabs;
+  const full = !!tabs && tabMax > 0 && tabs.length >= tabMax, words = full ? t("tabFull", { n: tabMax }) : t("tabNew");
+  // aria-disabled, not disabled: a disabled button shows no tooltip.
+  tabNew.setAttribute("aria-disabled", String(full)); tabNew.title = words; tabNew.setAttribute("aria-label", words);
+  if (!tabs) { tabList.innerHTML = ""; return; }
+  [...tabList.children].forEach((el) => { if (!tabOf(el.dataset.tab)) { if (renaming === el.dataset.tab) renaming = null; el.remove(); } });
+  const solo = tabs.length === 1 && tabs[0].empty && !chat.messages.length;   // nothing to close
+  tabs.forEach((x, i) => {
+    let el = tabEl(x.id);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "tab"; el.dataset.tab = x.id; el.setAttribute("role", "presentation");
+      el.innerHTML = `<button type="button" class="tname" role="tab" aria-controls="chat"><i aria-hidden="true"></i><span></span></button><button type="button" class="tx" tabindex="-1">${XS}</button>`;
+    }
+    if (tabList.children[i] !== el) tabList.insertBefore(el, tabList.children[i] || null);
+    const on = x.id === activeTab, busy = !!x.busy, fresh = !busy && unreadTabs.has(x.id);
+    el.className = "tab" + (on ? " on" : "") + (busy ? " busy" : "") + (fresh ? " unread" : "")
+      + (solo ? " solo" : "") + (renaming === x.id ? " edit" : "");
+    const b = el.firstChild, name = tabTitle(x);
+    if (b.lastChild.textContent !== name) b.lastChild.textContent = name;
+    b.title = name;
+    b.setAttribute("aria-label", name + (busy ? ", " + t("tabBusy") : fresh ? ", " + t("tabUnread") : ""));
+    b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+    const c = el.querySelector(".tx");
+    c.hidden = solo; c.title = t("tabClose"); c.setAttribute("aria-label", t("tabClose") + ": " + name);
+  });
+}
+function startRename(id) {
+  const x = tabOf(id), el = tabEl(id);
+  if (!x || !el || renaming) return;
+  renaming = id; renderTabs();
+  const f = document.createElement("input");
+  f.className = "tedit"; f.type = "text"; f.maxLength = 60; f.value = x.title || ""; f.placeholder = t("tabNew");
+  f.setAttribute("aria-label", t("tabName"));
+  const end = (save, back) => {
+    if (renaming !== id) return;
+    renaming = null;
+    const v = f.value.trim().replace(/\s+/g, " ");
+    f.remove();
+    // The same text is no change: an automatic name stays automatic.
+    if (save && v !== (x.title || "") && tabSend({ type: "chat-tab-rename", tab: id, title: v }) && v) {
+      const now = tabOf(id); if (now) now.title = v;
+    }
+    renderTabs();
+    if (back) el.firstChild.focus();
+  };
+  f.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); end(e.key === "Enter", true); }
+  });
+  f.addEventListener("blur", () => end(true, false));
+  el.appendChild(f);
+  f.focus(); f.select();
+}
+function closeTab(id) {
+  const x = tabOf(id);
+  if (!x || closing.has(id)) return;
+  const empty = id === activeTab ? x.empty && !chat.messages.length : x.empty;
+  if (!empty) { askClose(id); return; }
+  if (tabs.length > 1) sendClose(id);
+}
+function sendClose(id) { if (tabSend({ type: "chat-tab-close", tab: id })) closing.add(id); }
+// The question before a conversation is deleted. null closes it.
+function askClose(id) {
+  const was = asking, x = tabOf(id);
+  asking = x ? id : null;
+  tabAsk.hidden = !x;
+  if (!x) {
+    tabAsk.innerHTML = "";
+    if (was && uiMode === "chat") { const el = tabEl(was); if (el) el.firstChild.focus(); else cInput.focus(); }
+    return;
+  }
+  tabAsk.innerHTML = `<div class="tcard" role="alertdialog" aria-modal="true" aria-labelledby="askH" aria-describedby="askP"><h3 id="askH">${C.esc(t("askTitle"))}</h3>`
+    + `<p id="askP"><b>${C.esc(tabTitle(x))}</b><br>${x.busy ? C.esc(t("askBusy")) + " " : ""}${C.esc(t("askText"))}</p>`
+    + `<div><button type="button" class="nbtn primary" data-a="yes">${C.esc(t("askYes"))}</button><button type="button" class="nbtn" data-a="no">${C.esc(t("askNo"))}</button></div></div>`;
+  tabAsk.querySelector('[data-a="no"]').focus();
+}
+tabAsk.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-a]"), id = asking;
+  if (!b && e.target !== tabAsk) return;
+  askClose(null);
+  if (b && b.dataset.a === "yes") sendClose(id);
+});
+tabAsk.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); askClose(null); }
+  if (e.key === "Tab") {       // two buttons: the focus stays in the question
+    const bs = [...tabAsk.querySelectorAll("button")];
+    e.preventDefault(); bs[document.activeElement === bs[0] ? 1 : 0].focus();
+  }
+});
+tabList.addEventListener("click", (e) => {
+  const el = e.target.closest(".tab"); if (!el) return;
+  if (e.target.closest(".tx")) closeTab(el.dataset.tab);
+  else if (e.target.closest(".tname")) switchTab(el.dataset.tab, { focus: e.detail > 0 });   // a key keeps the focus on the tab
+});
+tabList.addEventListener("dblclick", (e) => { const b = e.target.closest(".tname"); if (b) startRename(b.parentNode.dataset.tab); });
+tabList.addEventListener("keydown", (e) => {
+  const b = e.target.closest(".tname"); if (!b) return;
+  const id = b.parentNode.dataset.tab, i = tabs.findIndex((x) => x.id === id), n = tabs.length;
+  const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i + n - 1) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+  if (to >= 0) { e.preventDefault(); switchTab(tabs[to].id); tabEl(tabs[to].id).firstChild.focus(); }
+  else if (e.key === "F2") { e.preventDefault(); startRename(id); }
+  else if (e.key === "Delete") { e.preventDefault(); closeTab(id); }
+});
+// A mouse wheel scrolls the panel sideways.
+tabList.addEventListener("wheel", (e) => {
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || tabList.scrollWidth <= tabList.clientWidth) return;
+  e.preventDefault(); tabList.scrollLeft += e.deltaY;
+}, { passive: false });
+tabNew.onclick = () => {
+  if (adding || !tabs) return;
+  if (tabMax > 0 && tabs.length >= tabMax) { toast(t("tabFull", { n: tabMax })); return; }
+  adding = tabSend({ type: "chat-tab-new", lang: uiLang });
+};
+LANG_HOOKS.push(renderTabs);
 
 // ── agent: provider, model and effort (the bridge holds them, see docs/CHAT.md) ──
 // providers: undefined = an older bridge (the chat as before), [] = no agent found.
@@ -1246,7 +1541,7 @@ function placeGlow() { $c("cGlow").style.bottom = (cComposeEl.offsetHeight + 8 -
 if (typeof ResizeObserver === "function") new ResizeObserver(placeGlow).observe(cComposeEl);
 
 function renderChat() {
-  document.body.classList.toggle("cbusy", chat.busy);
+  document.body.classList.toggle("cbusy", anyBusy());
   if (uiMode !== "chat") return;
   const box = cMsgs;
   if (!box._seen) chatStick = true;
@@ -1259,7 +1554,8 @@ function renderChat() {
   let html = chat.messages.map((m) => rowHtml(m, last, ans)).join("");
   if (chat.stream) html += `<div class="mrow claude"><div class="msg claude stream">${C.renderText(chat.stream)}</div></div>`;
   // No chat yet: the same card as the welcome screen (docs/CHAT.md, Empty chat).
-  if (!html) {
+  const meta = tabOf(activeTab), loading = !!meta && !chatFresh && !meta.empty;   // its history is on the way
+  if (!html && !loading) {
     let card = "";
     try { card = welcomeBody(""); } catch (e) { /* before the welcome texts load */ }
     html = card ? `<div class="hint wempty">${card}</div>` : `<div class="hint">${t("empty")}</div>`;
@@ -1291,16 +1587,16 @@ setInterval(() => { if (chat.busy && uiMode === "chat") renderChat(); }, 1000);
 function setMode(mode) {
   uiMode = mode === "chat" ? "chat" : "bar";
   if (uiMode !== "chat") openSettings(false);
-  if (uiMode === "chat") unread = false;
-  render();
+  if (uiMode === "chat") { unread = false; unreadTabs.delete(activeTab); } else askClose(null);
+  render(); renderTabs();
   if (uiMode === "chat") { cMsgs._seen = false; cMsgs._html = ""; renderChat(); (onboardOn ? $c("onNext") : cInput).focus(); }
 }
 
 function grow(t) { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
-function setQuote(id) {
+function setQuote(id, focus = true) {
   const m = id && chat.messages.find((x) => x.id === id), bar = $c("cQbar");
   quoteId = m ? id : null; bar.hidden = !m;
-  if (m) { bar.querySelector("b").textContent = whoName(m); bar.querySelector("span").textContent = quoteText(m); cInput.focus(); }
+  if (m) { bar.querySelector("b").textContent = whoName(m); bar.querySelector("span").textContent = quoteText(m); if (focus) cInput.focus(); }
 }
 function renderAtt() {
   const box = $c("cAtt"); box.hidden = !attached.length;
@@ -1321,9 +1617,11 @@ function shrink(file) {
   });
 }
 async function addFiles(files) {
+  const tab = activeTab;     // the photo belongs to this tab, also when another one opens meanwhile
+  const list = () => (tab === activeTab || !views[tab] ? attached : views[tab].attached);
   for (const f of files) {
-    if (!/^image\//.test(f.type) || attached.length >= 8) continue;
-    try { attached.push(await shrink(f)); } catch (e) { toast(t("noPhoto")); }
+    if (!/^image\//.test(f.type) || list().length >= 8) continue;
+    try { const u = await shrink(f); list().push(u); } catch (e) { toast(t("noPhoto")); }
   }
   renderAtt();
 }
@@ -1354,7 +1652,7 @@ $c("cAtt").addEventListener("click", (e) => { const b = e.target.closest("[data-
 $c("cStop").onclick = () => {
   if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t("noBridge")); return; }
   stopping = true; renderChat();
-  try { ws.send(JSON.stringify({ type: "chat-stop" })); } catch (e) { stopping = false; renderChat(); toast(t("notStopped")); }
+  try { ws.send(JSON.stringify(withTab({ type: "chat-stop" }))); } catch (e) { stopping = false; renderChat(); toast(t("notStopped")); }
 };
 cCompose.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1364,7 +1662,7 @@ cCompose.addEventListener("submit", (e) => {
   if (images.length) body.images = images;
   if (q) body.quote = q;
   if (!chatSend(body)) return;
-  lastSent = body;
+  lastSent[activeTab || ""] = body;
   cInput.value = ""; grow(cInput); renderCmds(); attached = []; renderAtt(); setQuote(null);
   cMsgs._seen = false;  // jump to the bottom when my message lands
   if (welcomeOn && closeWelcome()) cInput.focus();  // the first message from the welcome screen
@@ -1621,7 +1919,7 @@ const WELCOME_TEXT = {
     intro: "Він працює в цьому файлі разом з тобою.",
     rows: [
       { icon: "chat", text: "Напиши Claude, що зробити у файлі." },
-      { icon: "file", text: "Один файл має одну розмову. Вона зберігається." },
+      { icon: "file", text: "У файлі може бути кілька чатів. Вони зберігаються." },
       { icon: "photo", text: "Встав фото з буфера обміну." },
       { icon: "slash", text: "Набери знак /, щоб вибрати команду." },
       { icon: "canvas", text: "Claude змінює полотно через Figmosha." },
@@ -1633,7 +1931,7 @@ const WELCOME_TEXT = {
     intro: "It works in this file together with you.",
     rows: [
       { icon: "chat", text: "Tell Claude what to do in the file." },
-      { icon: "file", text: "One file has one conversation. It is saved." },
+      { icon: "file", text: "A file can have several chats. They are saved." },
       { icon: "photo", text: "Paste a photo from the clipboard." },
       { icon: "slash", text: "Type / to choose a command." },
       { icon: "canvas", text: "Claude changes the canvas through Figmosha." },
@@ -1743,7 +2041,7 @@ const ONBOARD_TEXT = {
     rows: [
       { icon: "chat", text: "Напиши Claude, що треба зробити." },
       { icon: "canvas", text: "Claude сам змінює полотно." },
-      { icon: "file", text: "Кожен файл має свою розмову." },
+      { icon: "file", text: "У файлі може бути кілька чатів." },
     ],
     langTitle: "Обери мову",
     langText: "Це мова інтерфейсу. Claude теж відповідає цією мовою.",
@@ -1765,7 +2063,7 @@ const ONBOARD_TEXT = {
     rows: [
       { icon: "chat", text: "Tell Claude what to do." },
       { icon: "canvas", text: "Claude edits the canvas for you." },
-      { icon: "file", text: "Each file has its own conversation." },
+      { icon: "file", text: "A file can have several chats." },
     ],
     langTitle: "Choose your language",
     langText: "It sets the interface language. Claude replies in it too.",

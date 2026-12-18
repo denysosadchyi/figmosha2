@@ -1,10 +1,10 @@
-"""Chat with an agent inside the Figma plugin: one session per file and provider.
+"""Chat with an agent inside the Figma plugin: one session per chat tab and provider.
 
 The agent is Claude Code or Codex, picked on the plugin settings page with the
 model and the effort (DATA_DIR/settings.json, one for the whole bridge).
 
-Claude Code runs headless, one long-lived process per Figma file (keyed by the
-plugin's docSig), and talks stream-json:
+A Figma file (the plugin's docSig) has 1 to MAX_TABS chat tabs. They run in parallel.
+Claude Code runs headless, one long-lived process per tab, and talks stream-json:
 
     claude -p --input-format stream-json --output-format stream-json \
            --verbose --include-partial-messages --model <model> --effort <effort> \
@@ -31,6 +31,7 @@ import re
 import shutil
 import time
 import uuid
+import weakref
 from pathlib import Path
 
 from aiohttp import web
@@ -43,12 +44,19 @@ CLAUDE_CMD = (os.environ.get("FIGMOSHA_CLAUDE") or "claude").split()
 CODEX_CMD = (os.environ.get("FIGMOSHA_CODEX") or "codex").split()
 WORKDIR = HERE
 STOP_GRACE = 5.0       # seconds an interrupted turn gets before the process is killed
-HISTORY_LIMIT = 500    # messages kept per file
+HISTORY_LIMIT = 500    # messages kept per tab
 ACTIVITY_LIMIT = 30
 MAX_IMAGES = 8
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
-SESSIONS = {}          # doc -> Session
+MAX_TABS = 8
+TITLE_LIMIT = 60       # characters in a tab title
+FIRST_TAB = "main"     # the tab that holds a file's chat from before tabs existed
+
+SESSIONS = {}          # Session.key -> Session
+TABS = {}              # doc -> [{"id", "title", "renamed"}], in the order of the panel
+CLOSING = set()        # sessions of closed tabs whose agent has not ended yet
+_TABBED = weakref.WeakSet()   # plugin sockets that know chat tabs (said so in chat-load)
 _FOUND = None          # detect_providers() result, kept until a recheck or reset()
 _MODELS = {}           # provider id -> [model item], read with _FOUND
 
@@ -57,6 +65,7 @@ _peers = lambda doc: []          # noqa: E731  doc -> [(ws, file name)]
 _tabs = lambda: []               # noqa: E731  every plugin tab with a file id: [(ws, doc)]
 _guard = None
 
+TAB_RE = re.compile(r"^[a-z0-9]{1,16}$")
 DOC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 UPLOAD_RE = re.compile(r"^[a-f0-9]{32}\.(png|jpg|gif|webp)$")
 DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|jpg|gif|webp);base64,([A-Za-z0-9+/=\s]+)$")
@@ -181,6 +190,8 @@ def reset():
     """Forget all in-memory state. DATA_DIR stays (a restart keeps the history)."""
     global _FOUND
     SESSIONS.clear()
+    TABS.clear()
+    CLOSING.clear()
     _FOUND = None
     _MODELS.clear()
 
@@ -289,13 +300,13 @@ def _sessions(provider="claude"):
     return data if isinstance(data, dict) else {}
 
 
-def _save_session_id(doc, sid, provider="claude"):
+def _save_session_id(key, sid, provider="claude"):
     data = _sessions(provider)
-    if data.get(doc) != sid:
+    if data.get(key) != sid:
         if sid is None:
-            data.pop(doc, None)
+            data.pop(key, None)
         else:
-            data[doc] = sid
+            data[key] = sid
         try:
             _write_json(_sessions_file(provider), data)
         except OSError as e:     # the chat goes on; only a restart forgets the session
@@ -734,13 +745,13 @@ def commands_for(provider):
     return [dict(c) for c in CODEX_COMMANDS] if provider == "codex" else commands()
 
 
-def _agent_env(name="", doc=None):
+def _agent_env(name="", doc=None, agent="chat"):
     """The bridge env for an agent: no markers of an agent the bridge itself runs in."""
     env = dict(os.environ)
     for k in ("CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_CI"):
         env.pop(k, None)
     if doc is not None:
-        env.update({"FIGMOSHA_TARGET": doc, "FIGMOSHA_AGENT": "chat",
+        env.update({"FIGMOSHA_TARGET": doc, "FIGMOSHA_AGENT": agent,
                     "FIGMOSHA_FILE": name, "PYTHONIOENCODING": "utf-8"})
     return env
 
@@ -748,8 +759,13 @@ def _agent_env(name="", doc=None):
 # ─── session ──────────────────────────────────────────────────────────────
 
 class Session:
-    def __init__(self, doc):
-        self.doc = doc
+    """The agent and the history of one chat tab."""
+
+    def __init__(self, doc, tab=FIRST_TAB):
+        self.doc = doc              # the Figma file: the agent's target, and whose windows see the events
+        self.tab = tab
+        self.key = tab_key(doc, tab)    # the name of this tab's data on disk
+        self.closed = False         # the tab was closed: nothing is stored or sent any more
         self.proc = None
         self.busy = False
         self.stopping = False
@@ -763,8 +779,8 @@ class Session:
         self.api_error = None       # kind of the API error Claude Code reported in this turn
         self.lost = False           # --resume found no such session
         self.disk_warned = False
-        self.session_id = _sessions().get(doc)            # Claude Code's session
-        self.thread_id = _sessions("codex").get(doc)      # Codex's thread
+        self.session_id = _sessions().get(self.key)            # Claude Code's session
+        self.thread_id = _sessions("codex").get(self.key)      # Codex's thread
         self.cproc = None           # the running codex process (one per turn)
         self.running = None         # the provider of the running turn
         self.want = None            # (model, effort) for Claude, from the settings
@@ -791,9 +807,20 @@ class Session:
             self.last_agent = None
 
     def _history_file(self):
-        return DATA_DIR / "history" / f"{self.doc}.json"
+        return DATA_DIR / "history" / f"{self.key}.json"
+
+    def agent_name(self):
+        """The name in the file's exec queue, so parallel tabs can be told apart."""
+        title = (_tab(self.doc, self.tab) or {}).get("title")
+        return f"chat: {title}" if title else "chat"
+
+    def _remember(self, sid, provider="claude"):
+        if not self.closed:
+            _save_session_id(self.key, sid, provider)
 
     def save(self):
+        if self.closed:
+            return True
         try:
             data = {"next_id": self.next_id, "messages": self.messages, "lang": self.lang}
             if self.lang_note:
@@ -803,13 +830,13 @@ class Session:
             _write_json(self._history_file(), data)
             return True
         except OSError as e:
-            print(f"[chat] cannot save history of {self.doc}: {e!r}", file=sys.stderr, flush=True)
+            print(f"[chat] cannot save history of {self.key}: {e!r}", file=sys.stderr, flush=True)
             return False
 
     def state(self):
         st = settings_state()
         prov = st["settings"]["provider"]
-        return {"ok": True, "doc": self.doc, "messages": self.messages, "busy": self.busy,
+        return {"ok": True, "doc": self.doc, "tab": self.tab, "messages": self.messages, "busy": self.busy,
                 "activity": self.activity,
                 "session": self.thread_id if prov == "codex" else self.session_id,
                 "commands": commands_for(prov), "lang": self.lang,
@@ -831,12 +858,12 @@ class Session:
         return next((m for m in self.messages if m["id"] == mid), None)
 
     async def push(self, event):
-        msg = json.dumps({"type": "chat", "doc": self.doc, "event": event}, ensure_ascii=False)
+        if self.closed:
+            return
+        first = tab_list(self.doc)[0]["id"] == self.tab
         for ws, _ in _peers(self.doc):
-            try:
-                await ws.send_str(msg)
-            except Exception:
-                pass
+            if first or ws in _TABBED:      # an older plugin has one chat: the first tab
+                await _send_event(ws, self.doc, event, self.tab)
 
     async def add(self, frm, text, **extra):
         m = {"id": self.next_id, "from": frm, "text": text, "t": int(time.time())}
@@ -847,10 +874,14 @@ class Session:
             del self.messages[:-HISTORY_LIMIT]
         saved = self.save()
         await self.push({"kind": "message", "message": m})
-        if not saved and not self.disk_warned:    # once: the chat still works, from memory
+        if not saved:
+            await self.warn_disk()
+        return m
+
+    async def warn_disk(self):
+        if not self.disk_warned:      # once: the chat still works, from memory
             self.disk_warned = True
             await self.add("system", self.t("disk"), error=True)
-        return m
 
     async def set_busy(self, busy):
         if self.busy == busy:
@@ -859,6 +890,8 @@ class Session:
         if not busy:
             self.activity = []
         await self.push({"kind": "busy", "busy": busy})
+        if not self.closed:
+            await broadcast_tabs(self.doc)
 
     # ── process ──
 
@@ -878,7 +911,7 @@ class Session:
         exe = argv[0]
         env = dict(os.environ)
         env.pop("CLAUDECODE", None)      # the bridge may itself run inside Claude Code
-        env.update({"FIGMOSHA_TARGET": self.doc, "FIGMOSHA_AGENT": "chat",
+        env.update({"FIGMOSHA_TARGET": self.doc, "FIGMOSHA_AGENT": self.agent_name(),
                     "FIGMOSHA_FILE": name, "PYTHONIOENCODING": "utf-8"})
         return [exe] + argv[1:], _path_with(env, exe)
 
@@ -955,7 +988,7 @@ class Session:
         sid = ev.get("session_id")
         if sid and sid != self.session_id:
             self.session_id = sid
-            _save_session_id(self.doc, sid)
+            self._remember(sid)
         t = ev.get("type")
         if t == "system":
             await self._on_system(ev)
@@ -1010,11 +1043,11 @@ class Session:
         """/clear: forget that provider's session (and end Claude). The chat history stays."""
         if provider == "codex":
             self.thread_id = None
-            _save_session_id(self.doc, None, "codex")
+            self._remember(None, "codex")
         else:
             await self._close_proc()
             self.session_id = None
-            _save_session_id(self.doc, None)
+            self._remember(None)
         await self.add("system", self.t("cleared", agent="Codex" if provider == "codex" else "Claude"))
 
     async def _close_proc(self):
@@ -1081,7 +1114,7 @@ class Session:
         """--resume found nothing: end that process and start the next one fresh."""
         if self.running == "codex":
             self.thread_id = None
-            _save_session_id(self.doc, None, "codex")
+            self._remember(None, "codex")
             return
         proc = self.proc
         if proc is not None and proc.returncode is None:
@@ -1096,7 +1129,7 @@ class Session:
                 pass
         self.proc = None
         self.session_id = None
-        _save_session_id(self.doc, None)
+        self._remember(None)
 
     async def _agent_turn(self, job, cfg):
         """One turn on the provider of the settings at the time the turn starts."""
@@ -1128,8 +1161,8 @@ class Session:
                 if not self.stopping:
                     await self._new_session(job.provider)
                 self.picked = False
+                self.stopping = False
                 if self.inbox.empty():
-                    self.stopping = False
                     await self.set_busy(False)
                 continue
             if not providers():
@@ -1147,8 +1180,8 @@ class Session:
             self.picked = False
             if error:
                 await self.add("system", error, error=True)
+            self.stopping = False     # stop() emptied the inbox: what is there now came after it
             if self.inbox.empty():
-                self.stopping = False
                 await self.set_busy(False)
             else:
                 self.activity = []
@@ -1209,7 +1242,7 @@ class Session:
         if self.thread_id:
             argv.append(self.thread_id)
         argv.append("-")
-        return argv, _path_with(_agent_env(name, self.doc), argv[0])
+        return argv, _path_with(_agent_env(name, self.doc, self.agent_name()), argv[0])
 
     async def _codex_turn(self, job, model, effort):
         """Start codex exec for one message, wait for the end. Returns the error or None."""
@@ -1339,7 +1372,7 @@ class Session:
             tid = ev.get("thread_id")
             if isinstance(tid, str) and tid and tid != self.thread_id:
                 self.thread_id = tid
-                _save_session_id(self.doc, tid, "codex")
+                self._remember(tid, "codex")
         elif t in ("item.started", "item.completed", "item.updated"):
             item = ev.get("item")
             if not isinstance(item, dict) or not isinstance(item.get("type"), str):
@@ -1365,6 +1398,15 @@ class Session:
                            (self._codex_error_text(msg) if msg else self.t("codex_error")))
         elif t == "turn.completed":
             self._end_turn(None)
+
+    async def discard(self):
+        """The tab was closed: end the agent. Its last events are not stored or shown."""
+        self.closed = True
+        await self.stop()
+        end = time.monotonic() + STOP_GRACE
+        while self.busy and time.monotonic() < end:   # a process that is starting now must not be left behind
+            await asyncio.sleep(0.02)
+        await self.close()
 
     async def close(self):
         was_busy = self.busy
@@ -1463,15 +1505,189 @@ def codex_command(cmd):
     return m.group(2) if m and m.group(2).strip() else cmd
 
 
-def session(doc):
-    s = SESSIONS.get(doc)
+# ─── tabs ─────────────────────────────────────────────────────────────────
+
+def tab_key(doc, tab):
+    """A doc has no dot, so the keys of two files never meet."""
+    return doc if tab == FIRST_TAB else f"{doc}.{tab}"
+
+
+def _clean_title(text):
+    """One line, no control characters, at most TITLE_LIMIT characters."""
+    text = text.encode("utf-8", "ignore").decode("utf-8") if isinstance(text, str) else ""
+    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    return text if len(text) <= TITLE_LIMIT else text[:TITLE_LIMIT - 1].rstrip() + "…"
+
+
+def _auto_title(messages):
+    """The first thing the designer wrote. A photo or a slash command is not a name."""
+    for m in messages:
+        text = m.get("text")
+        if m.get("from") == "me" and isinstance(text, str) and not slash_command(text):
+            title = _clean_title(text)
+            if title:
+                return title
+    return ""
+
+
+def _tabs_file(doc):
+    return DATA_DIR / "tabs" / f"{doc}.json"
+
+
+def _read_tabs(doc):
+    """The saved list. Missing or damaged: the first tab and every tab with a history on disk."""
+    out, seen = [], set()
+    data = _read_json(_tabs_file(doc), None)
+    for t in data if isinstance(data, list) else []:
+        tid = t.get("id") if isinstance(t, dict) else None
+        if isinstance(tid, str) and TAB_RE.match(tid) and tid not in seen:
+            seen.add(tid)
+            title = _clean_title(t.get("title"))
+            out.append({"id": tid, "title": title, "renamed": bool(title) and t.get("renamed") is True})
+    if out:
+        return out
+    found = sorted((DATA_DIR / "history").glob(f"{doc}.*.json"))
+    ids = [FIRST_TAB] + [x for x in (f.name[len(doc) + 1:-5] for f in found) if TAB_RE.match(x) and x != FIRST_TAB]
+    return [{"id": x, "title": "", "renamed": False} for x in ids]
+
+
+def tab_list(doc):
+    tabs = TABS.get(doc)
+    if tabs is None:
+        tabs = TABS[doc] = _read_tabs(doc)
+        for t in tabs:
+            if not t["title"]:
+                t["title"] = _auto_title(session(doc, t["id"]).messages)
+    return tabs
+
+
+def _tab(doc, tab):
+    return next((t for t in tab_list(doc) if t["id"] == tab), None)
+
+
+def _save_tabs(doc):
+    try:
+        _write_json(_tabs_file(doc), TABS[doc])
+        return True
+    except OSError as e:
+        print(f"[chat] cannot save the tabs of {doc}: {e!r}", file=sys.stderr, flush=True)
+        return False
+
+
+def session(doc, tab=None):
+    """The session of a tab (no tab: the first one). None when the file has no such tab."""
+    if tab is None:
+        tab = tab_list(doc)[0]["id"]
+    elif _tab(doc, tab) is None:
+        return None
+    key = tab_key(doc, tab)
+    s = SESSIONS.get(key)
     if s is None:
-        s = SESSIONS[doc] = Session(doc)
+        s = SESSIONS[key] = Session(doc, tab)
     return s
 
 
+def tabs_state(doc):
+    out = []
+    for t in tab_list(doc):
+        s = session(doc, t["id"])
+        out.append({**t, "busy": s.busy, "empty": not s.messages})
+    return out
+
+
+def tabs_event(doc):
+    return {"kind": "tabs", "tabs": tabs_state(doc), "max": MAX_TABS}
+
+
+async def broadcast_tabs(doc):
+    """The list changed: every window of the file that knows tabs gets all of it."""
+    ev = tabs_event(doc)
+    for ws, _ in _peers(doc):
+        if ws in _TABBED:
+            await _send_event(ws, doc, ev)
+
+
+NO_TAB = "this chat tab is closed"
+
+
+async def new_tab(doc, lang=None):
+    """Add an empty tab at the end. Returns (status, json)."""
+    tabs = tab_list(doc)
+    if len(tabs) >= MAX_TABS:
+        return 409, {"ok": False, "error": f"a file has at most {MAX_TABS} chat tabs"}
+    tab = _add_tab(doc)
+    s = session(doc, tab)
+    s.set_lang(lang)
+    if not _save_tabs(doc):
+        await s.warn_disk()
+    await broadcast_tabs(doc)
+    return 200, {"ok": True, "tab": tab}
+
+
+def _add_tab(doc):
+    tab = uuid.uuid4().hex[:12]     # random: the id of a closed tab never comes back
+    TABS[doc].append({"id": tab, "title": "", "renamed": False})
+    return tab
+
+
+async def rename_tab(doc, tab, title):
+    """A title by hand. An empty one brings the automatic title back."""
+    t = _tab(doc, tab)
+    if t is None:
+        return 404, {"ok": False, "error": NO_TAB}
+    s = session(doc, tab)
+    title = _clean_title(title)
+    t["title"], t["renamed"] = title or _auto_title(s.messages), bool(title)
+    if not _save_tabs(doc):
+        await s.warn_disk()
+    await broadcast_tabs(doc)
+    return 200, {"ok": True}
+
+
+async def close_tab(doc, tab):
+    """Close a tab and delete its conversation. The last tab is replaced by an empty one."""
+    global SENDING
+    t = _tab(doc, tab)
+    if t is None:
+        return 404, {"ok": False, "error": NO_TAB}
+    s = session(doc, tab)
+    s.closed = True
+    TABS[doc].remove(t)
+    SESSIONS.pop(s.key, None)
+    if not TABS[doc]:
+        session(doc, _add_tab(doc)).set_lang(s.lang)
+    CLOSING.add(s)
+    SENDING += 1                    # the bridge does not restart before the agent has ended
+    try:
+        if not _save_tabs(doc):
+            await session(doc).warn_disk()
+        await broadcast_tabs(doc)
+        await s.discard()
+        _delete_data(s)
+    finally:
+        SENDING -= 1
+        CLOSING.discard(s)
+    return 200, {"ok": True}
+
+
+def _delete_data(s):
+    _save_session_id(s.key, None)
+    _save_session_id(s.key, None, "codex")
+    photos = {u.rsplit("/", 1)[-1] for m in s.messages for u in m.get("images") or [] if isinstance(u, str)}
+    try:
+        s._history_file().unlink(missing_ok=True)
+        photos = {p for p in photos if UPLOAD_RE.match(p)}
+        for f in (DATA_DIR / "history").glob("*.json") if photos else ():
+            text = f.read_text(encoding="utf-8", errors="replace")
+            photos = {p for p in photos if p not in text}     # another chat shows it too
+        for p in photos:
+            (_uploads() / p).unlink(missing_ok=True)
+    except OSError as e:
+        print(f"[chat] cannot delete the data of {s.key}: {e!r}", file=sys.stderr, flush=True)
+
+
 async def shutdown(app=None):
-    for s in list(SESSIONS.values()):
+    for s in list(SESSIONS.values()) + list(CLOSING):
         await s.close()
 
 
@@ -1508,7 +1724,7 @@ def _save_images(images):
     return out
 
 
-SENDING = 0     # chat.send calls in flight: the bridge does not restart under them
+SENDING = 0     # chat.send and close_tab calls in flight: the bridge does not restart under them
 
 
 async def send(doc, body):
@@ -1526,13 +1742,15 @@ async def _send(doc, body):
         return 400, {"ok": False, "error": "'doc' must be the file's doc id"}
     if not _peers(doc):     # issue #2: only a file that is open in Figma right now
         return 409, {"ok": False, "error": NO_PLUGIN}
+    s = session(doc, body.get("tab"))
+    if s is None:
+        return 404, {"ok": False, "error": NO_TAB}
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     text = text.strip()
     images = _save_images(body.get("images"))
     if not text and not images:
         return 400, {"ok": False, "error": "empty message"}
 
-    s = session(doc)
     s.set_lang(body.get("lang"))
     quote = answer = None
     q_id, ans = body.get("quote"), body.get("answer")
@@ -1550,6 +1768,14 @@ async def _send(doc, body):
             quote = {"id": target["id"], "from": target["from"], **({"agent": target["agent"]} if target.get("agent") else {}), "text": target["text"]}
 
     m = await s.add("me", text, images=[u for u, _, _ in images], quote=quote, answer=answer)
+    tab = _tab(doc, s.tab)
+    untitled = tab is not None and not tab["title"]
+    if untitled:
+        tab["title"] = _auto_title(s.messages)
+        if tab["title"] and not _save_tabs(doc):
+            await s.warn_disk()
+    if untitled or len(s.messages) == 1:
+        await broadcast_tabs(doc)
     dropped = len(body["images"]) - len(images) if isinstance(body.get("images"), list) else 0
     if dropped > 0:
         await s.add("system", s.t("photo_dropped") if dropped == 1
@@ -1562,6 +1788,8 @@ async def _send(doc, body):
     cmd = slash_command(text) if not images and not answer else None
     if cmd in CLEAR_COMMANDS:
         await s.set_busy(True)
+        if s.closed:
+            return 404, {"ok": False, "error": NO_TAB}
         s.inbox.put_nowait(_Clear(provider))   # in order: after the turns queued before it
         s.ensure_worker()
         return 200, {"ok": True, "id": m["id"]}
@@ -1607,26 +1835,42 @@ async def _send(doc, body):
     files = [str(_uploads() / u.rsplit("/", 1)[-1]) for u, _, _ in images]
 
     await s.set_busy(True)
+    if s.closed:                    # closed while the message was being stored
+        return 404, {"ok": False, "error": NO_TAB}
     s.inbox.put_nowait(_Job(content, prompt, files))
     s.ensure_worker()
     return 200, {"ok": True, "id": m["id"]}
 
 
-async def stop(doc):
-    s = SESSIONS.get(doc)
-    if s is not None:
-        await s.stop()
+async def stop(doc, tab=None):
+    """Interrupt one tab's agent. False when there is no such tab."""
+    s = session(doc, tab)
+    if s is None:
+        return False
+    await s.stop()
+    return True
 
 
-def state(doc, lang=None):
-    s = session(doc)
-    s.set_lang(lang)
+def state(doc, lang=None, tab=None):
+    """A tab with its history, or None. The language is one for all tabs of the file."""
+    s = session(doc, tab)
+    if s is None:
+        return None
+    if lang in LANGS:
+        for t in tab_list(doc):
+            session(doc, t["id"]).set_lang(lang)
     return s.state()
 
 
+def history_event(st, **extra):
+    return {"kind": "history", **{k: st[k] for k in ("messages", "busy", "activity", "commands", "lang",
+                                                     "providers", "settings", "models")}, **extra}
+
+
 def status_of(doc):
-    s = SESSIONS.get(doc)
-    return {"busy": s.busy} if s is not None else None
+    """Busy when any tab of the file is."""
+    mine = [s for s in SESSIONS.values() if s.doc == doc]
+    return {"busy": any(s.busy for s in mine)} if mine else None
 
 
 # ─── HTTP ─────────────────────────────────────────────────────────────────
@@ -1656,7 +1900,10 @@ async def history_handler(request):
     if not valid_doc(doc):
         return web.json_response({"ok": False, "error": "'doc' must be the file's doc id"},
                                  status=400)
-    return web.json_response(state(doc))
+    st = state(doc, tab=request.query.get("tab"))
+    if st is None:
+        return web.json_response({"ok": False, "error": NO_TAB}, status=404)
+    return web.json_response({**st, "tabs": tabs_state(doc)})
 
 
 async def send_handler(request):
@@ -1677,7 +1924,8 @@ async def stop_handler(request):
     if not valid_doc(doc):
         return web.json_response({"ok": False, "error": "'doc' must be the file's doc id"},
                                  status=400)
-    await stop(doc)
+    if not await stop(doc, body.get("tab")):
+        return web.json_response({"ok": False, "error": NO_TAB}, status=404)
     return web.json_response({"ok": True})
 
 
@@ -1726,9 +1974,10 @@ def settings_event(st=None, error=None):
     return ev
 
 
-async def _send_event(ws, doc, event):
+async def _send_event(ws, doc, event, tab=None):
+    msg = {"type": "chat", "doc": doc, **({"tab": tab} if tab else {}), "event": event}
     try:
-        await ws.send_str(json.dumps({"type": "chat", "doc": doc, "event": event}, ensure_ascii=False))
+        await ws.send_str(json.dumps(msg, ensure_ascii=False))
     except Exception:
         pass
 
@@ -1738,6 +1987,60 @@ async def broadcast_settings():
     ev = settings_event()
     for ws, doc in _tabs():
         await _send_event(ws, doc, ev)
+
+
+TYPES = ("chat-load", "chat-send", "chat-stop", "chat-tab-new", "chat-tab-rename", "chat-tab-close")
+_TASKS = set()
+
+
+async def _aside(coro):
+    """Run a slow request next to the socket loop. That loop also carries the exec replies the
+    agents of the other tabs wait for. The first step runs now, so a later message comes after it."""
+    task = asyncio.create_task(coro)
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+    await asyncio.sleep(0)
+
+
+async def chat_from_plugin(ws, doc, m):
+    """A chat request over the plugin socket, for a file with a valid doc id."""
+    t, tab = m["type"], m.get("tab")
+    status, out = 200, {}
+    if t == "chat-send":
+        status, out = await send(doc, m)
+    elif t == "chat-stop":
+        if session(doc, tab) is None:
+            status, out = 404, {"error": NO_TAB}
+        else:
+            await _aside(stop(doc, tab))
+    elif t == "chat-tab-new":
+        status, out = await new_tab(doc, m.get("lang"))
+        if status == 200:           # open: this window goes to the new tab, the others stay
+            await _send_event(ws, doc, history_event(state(doc, tab=out["tab"]), open=True), out["tab"])
+    elif t == "chat-tab-rename":
+        status, out = await rename_tab(doc, tab, m.get("title"))
+    elif t == "chat-tab-close":
+        if tab is None or _tab(doc, tab) is None:
+            status, out = 404, {"error": NO_TAB}
+        else:
+            await _aside(close_tab(doc, tab))
+    else:
+        if m.get("tabs") is True:
+            _TABBED.add(ws)
+            await _send_event(ws, doc, tabs_event(doc))
+        st = state(doc, m.get("lang"), tab)
+        if st is not None:          # a closed tab: the list above says so
+            await _send_event(ws, doc, history_event(st), st["tab"])
+    if status != 200:
+        await refuse(ws, doc, t, tab, out.get("error"), status)
+
+
+async def refuse(ws, doc, request, tab, error, status=500):
+    """The UI shows a toast and puts the text back: a send is never silently lost."""
+    if status == 404 and ws in _TABBED:     # first: the window leaves the closed tab
+        await _send_event(ws, doc, tabs_event(doc))
+    await _send_event(ws, doc, {"kind": "refused", "error": error, "status": status, "request": request},
+                      tab if isinstance(tab, str) else None)
 
 
 SETTINGS_TYPES = ("chat-settings", "chat-settings-set", "chat-recheck", "chat-detect")

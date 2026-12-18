@@ -10,6 +10,24 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.7.0] — 2026-12-18
+
+### Added
+
+- Chat tabs. One Figma file can have up to 8 chats, and each one is a separate
+  agent session with its own history. They work at the same time. A tab takes
+  its name from the first message; a double click or F2 renames it. Dots show
+  which tab works and which has a new reply. A draft stays in its tab. Closing
+  a tab deletes its conversation; changes in Figma stay. The chat you had
+  before is the first tab.
+- `GET /chat`, `POST /chat/send` and `POST /chat/stop` take an optional `tab`.
+  Without it they use the first tab, as before.
+
+### Changed
+
+- The chat's name in the file queue is now `chat: <tab title>`, not `chat`.
+- A refused message gives its photos back too, not only the text.
+
 ### Security
 
 - The HTTP chat routes now refuse Origin null with 403, like any other Origin.
