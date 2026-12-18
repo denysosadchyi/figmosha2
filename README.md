@@ -7,7 +7,7 @@ the canvas.
 Figmosha is a small Figma plugin and a small program on your computer. It uses
 your own Claude Code, Codex or Antigravity login. It adds no new account.
 
-<img width="760" alt="The Figmosha chat in Figma. Claude answers with a table of eight frames and their sizes, a short note under the table and two buttons, A and B, with next steps." src="docs/img/chat.png" />
+<img width="760" alt="The Figmosha chat in Figma, with three chat tabs. Claude answers with a table of eight frames and their sizes, a short note under the table and two buttons, A and B, with next steps." src="docs/img/chat.png" />
 
 ## What you can do
 
@@ -49,7 +49,7 @@ back when you open the plugin again.
 
 The easy way: ask your agent to install Figmosha for you.
 
-1. Open Claude Code or Codex in a terminal.
+1. Open Claude Code, Codex or Antigravity (`agy`) in a terminal.
 2. Send this message:
 
    ```
@@ -130,7 +130,7 @@ remembers its size and its place on the screen.
 
 ### Settings
 
-<img width="760" alt="The Figmosha settings page over the Figma canvas, with six rows, each with a dropdown: Interface scale 100%, Theme Light, Language English, Agent Claude Code, Model Opus, Effort Medium." src="docs/img/settings.png" />
+<img width="760" alt="The Figmosha settings page over the Figma canvas, with six rows, each with a dropdown: Interface scale 100%, Theme Light, Language English, Agent Antigravity, Model Gemini 4 Neon, Effort Medium." src="docs/img/settings.png" />
 
 Click the gear icon next to the chat icon to open the settings.
 
@@ -146,7 +146,7 @@ Click the gear icon next to the chat icon to open the settings.
 
 The settings apply to all your files.
 
-<img width="760" alt="The chat in the dark theme, with Figma also in its dark theme: a table of frames, a short note and two buttons, A and B." src="docs/img/dark.png" />
+<img width="760" alt="The chat in the dark theme, with Figma also in its dark theme: three chat tabs, a table of frames, a short note and two buttons, A and B." src="docs/img/dark.png" />
 
 ### Welcome screen
 
