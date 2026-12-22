@@ -393,7 +393,7 @@ To see it without a real release, start the bridge with `FIGMOSHA_FAKE_LATEST=9.
 
 ## Testing
 
-Run `pytest -q` (Node and jsdom for the `*.test.js` suites; `JSDOM=/path/to/node_modules/jsdom`).
+Run `pytest -q -n auto` (all CPU cores, about 5 times faster; plain `pytest -q` works too; Node and jsdom for the `*.test.js` suites; `JSDOM=/path/to/node_modules/jsdom`).
 `pytest --slow` (or `FIGMOSHA_SLOW=1`) also runs the soak tests.
 
 - One file per area (`test_bridge.py`, `test_chat.py`, `chat_dom.test.js`, `scroll_dom.test.js`...).

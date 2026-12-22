@@ -30,7 +30,8 @@ import bridge  # noqa: E402
 import chat    # noqa: E402
 
 FAKE = Path(__file__).resolve().parent / "fake_claude.py"
-PLUGIN = {"Origin": "null"}            # what the plugin UI iframe sends (WebSocket only)
+# what the plugin UI iframe in Figma Desktop sends (WebSocket only)
+PLUGIN = {"Origin": "null", "User-Agent": "Mozilla/5.0 Figma/126.13.7 Electron/45.8.0"}
 EVIL = {"Origin": "https://evil.example"}
 PNG = base64.b64encode(
     bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"

@@ -323,7 +323,7 @@ The bridge executes arbitrary JavaScript inside whichever Figma file you have
 open. That makes every web page in your browser part of the threat model —
 binding to `127.0.0.1` keeps other machines out, not other tabs.
 
-Two checks handle it:
+These checks handle it:
 
 - **Origin** — local clients (curl, the CLI) never send this header and browsers
   always do on cross-origin requests, so its presence alone means the request
@@ -331,6 +331,11 @@ Two checks handle it:
   posting JSON as `text/plain` to dodge a CORS preflight. The plugin's sandboxed
   iframe reports `null`. It is allowed through only on the WebSocket. The
   chat routes refuse it, since the plugin sends chat over the WebSocket.
+  A sandboxed iframe on any web page also reports `null`, so the WebSocket also
+  needs Figma Desktop's `User-Agent` (`Figma/<version>`), which a page cannot
+  change. `FIGMOSHA_ANY_PLUGIN_CLIENT=1` turns that off for an unofficial Figma
+  client. It does not stop other plugins or embeds inside Figma Desktop, or a
+  local program: they can send the same headers.
 - **Host** — pinned to the loopback names actually served, which closes DNS
   rebinding, where a page re-points its own hostname at `127.0.0.1` to become
   same-origin with the bridge and read the responses.
@@ -608,7 +613,7 @@ No Figma needed — fake plugins drive the bridge over a real WebSocket:
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q                                   # about 500 tests: bridge, queue, stress, chaos, fuzz (40 scenarios), chat, Node suites
+pytest -q -n auto                           # about 500 tests: bridge, queue, stress, chaos, fuzz (40 scenarios), chat, Node suites
 FIGMOSHA_FUZZ_SEEDS=1000 pytest -q          # the long fuzz run (~15 min)
 node tests/helpers.test.js                  # pure helpers: hex maths, auto-layout ordering (optional, needs Node)
 npm install --no-save jsdom                 # once, for the chat UI tests (or set JSDOM=/path/to/jsdom)

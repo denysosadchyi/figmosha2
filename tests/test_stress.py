@@ -24,6 +24,9 @@ import bridge
 from test_bridge import make_client, run
 
 
+PLUGIN = {"Origin": "null", "User-Agent": "Mozilla/5.0 Figma/126.13.7 Electron/45.8.0"}
+
+
 class Document:
     """The shared state of one Figma document: what every tab on it edits."""
 
@@ -51,7 +54,7 @@ class SandboxPlugin:
 
     async def __aenter__(self):
         self.ws = await self.client.ws_connect(
-            "/plugin", headers={"Origin": "null"}, max_msg_size=32 * 1024 * 1024)
+            "/plugin", headers=PLUGIN, max_msg_size=32 * 1024 * 1024)
         await self.ws.send_str(json.dumps({"type": "hello", "name": self.name, "docSig": self.doc}))
         self._pump_task = asyncio.create_task(self._pump())
         await asyncio.sleep(0.05)
@@ -165,29 +168,30 @@ def test_the_race_is_real_without_the_queue():
 
 def test_many_agents_many_files():
     """4 files x 15 agents at once: every file serialized on its own, files
-    progressing in parallel (total time ~ one file's queue, not all four)."""
+    progressing in parallel (scripts of all four run at the same moment)."""
     async def go():
         c = await make_client()
         plugins = [SandboxPlugin(c, f"File{i}", f"docfile{i}x") for i in range(4)]
         for p in plugins:
             await p.__aenter__()
-        loop = asyncio.get_running_loop()
-        t0 = loop.time()
+        peak = 0
+
+        async def watch():
+            nonlocal peak
+            while True:
+                peak = max(peak, sum(p.running > 0 for p in plugins))
+                await asyncio.sleep(0.002)
+        watcher = asyncio.create_task(watch())
         jobs = [call(c, {"op": "rmw", "pause": 0.02}, target=f"File{i}", agent=f"a{i}-{j}")
                 for j in range(15) for i in range(4)]
         random.shuffle(jobs)
         rs = await asyncio.gather(*jobs)
-        elapsed = loop.time() - t0
+        watcher.cancel()
         assert all(r.status == 200 for r in rs)
         assert [p.counter for p in plugins] == [15] * 4
         assert all(p.max_running == 1 for p in plugins)
-        # One file's queue is 15 pauses. Windows timers round a 0.02 s sleep up
-        # to about 0.03 s, so measure the real pause first.
-        t1 = loop.time()
-        for _ in range(5):
-            await asyncio.sleep(0.02)
-        pause = max(0.02, (loop.time() - t1) / 5)
-        assert elapsed < 15 * pause * 2.5, f"files waited on each other ({elapsed:.2f}s)"
+        # Not a time limit: that fails on a busy computer.
+        assert peak == 4, f"files waited on each other (at most {peak} ran at once)"
         for p in plugins:
             await p.__aexit__()
         await c.close()
@@ -335,7 +339,7 @@ def test_reply_racing_the_timeout_lifts_the_interlock():
     from exactly that state, since the real race is a matter of microseconds."""
     async def go():
         c = await make_client()
-        ws = await c.ws_connect("/plugin", headers={"Origin": "null"})
+        ws = await c.ws_connect("/plugin", headers=PLUGIN)
         await ws.send_str(json.dumps({"type": "hello", "name": "A", "docSig": "docAAAAAA"}))
         await asyncio.sleep(0.05)
         conn = next(iter(bridge.PLUGINS))
@@ -359,7 +363,7 @@ def test_reply_landing_between_timeout_and_abandon_does_not_interlock():
     see the reply already came, and not interlock."""
     async def go():
         c = await make_client()
-        ws = await c.ws_connect("/plugin", headers={"Origin": "null"})
+        ws = await c.ws_connect("/plugin", headers=PLUGIN)
         await ws.send_str(json.dumps({"type": "hello", "name": "A", "docSig": "docAAAAAA"}))
         await asyncio.sleep(0.05)
         conn = next(iter(bridge.PLUGINS))

@@ -101,7 +101,7 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.8.0"
+VERSION = "2.8.1"
 REPO = "denysosadchyi/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
 UPDATE_MIN_GAP = 10 * 60     # seconds: a plugin start checks again only after this long
@@ -445,6 +445,32 @@ def _guard(request: web.Request, *, allow_null_origin: bool = False):
     return None
 
 
+# Origin "null" is not proof of the plugin: any web page can get it from a sandboxed
+# iframe, and a page that passes as a plugin can send chat tasks to an agent that
+# runs with permissions bypassed. A page cannot change its User-Agent, and Figma
+# Desktop has Figma/<version> in its own, so on /plugin the two go together.
+# FIGMOSHA_ANY_PLUGIN_CLIENT=1 turns this off, for an unofficial Figma client.
+_FIGMA_UA = re.compile(r"\bfigma[\w-]*/\d", re.I)
+
+
+def _guard_plugin(request: web.Request):
+    """_guard for the /plugin socket: Origin "null" passes only from Figma Desktop."""
+    blocked = _guard(request, allow_null_origin=True)
+    if blocked is not None:
+        return blocked
+    if (request.headers.get("Origin") is not None
+            and not _FIGMA_UA.search(request.headers.get("User-Agent") or "")
+            and os.environ.get("FIGMOSHA_ANY_PLUGIN_CLIENT") != "1"):
+        return web.json_response(
+            {"ok": False,
+             "error": "only Figma Desktop can connect as a plugin",
+             "hint": "for an unofficial Figma client, start the bridge with "
+                     "FIGMOSHA_ANY_PLUGIN_CLIENT=1"},
+            status=403,
+        )
+    return None
+
+
 ERROR_HINTS = [
     ("fills and strokes variable bindings must be set on paints directly",
      "use h.bF(node, idx, varId) to bind a fill paint to a variable"),
@@ -535,10 +561,11 @@ async def _broadcast_peers():
 
 async def plugin_ws_handler(request: web.Request):
     # CSRF/rebinding guard (upstream): the plugin UI iframe reports Origin "null".
-    blocked = _guard(request, allow_null_origin=True)
+    blocked = _guard_plugin(request)
     if blocked is not None:
         print(f"[plugin] refused connection from {request.remote} "
-              f"(origin={request.headers.get('Origin')!r})")
+              f"(origin={request.headers.get('Origin')!r}, "
+              f"user-agent={(request.headers.get('User-Agent') or '')[:200]!r})")
         return blocked
 
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=16 * 1024 * 1024)

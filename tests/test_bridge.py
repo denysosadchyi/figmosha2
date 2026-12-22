@@ -30,6 +30,10 @@ def run(coro):
 # Every test starts from a clean bridge: see clean_state in conftest.py.
 
 
+# what the plugin UI iframe in Figma Desktop sends
+PLUGIN = {"Origin": "null", "User-Agent": "Mozilla/5.0 Figma/126.13.7 Electron/45.8.0"}
+
+
 class FakePlugin:
     """Stands in for plugin/ui.html: echoes exec requests, answers pings."""
 
@@ -44,7 +48,7 @@ class FakePlugin:
         self.received = []   # every message the bridge sent, in order
 
     async def __aenter__(self):
-        self.ws = await self.client.ws_connect("/plugin", headers={"Origin": "null"})
+        self.ws = await self.client.ws_connect("/plugin", headers=PLUGIN)
         await self.ws.send_str(json.dumps({"type": "hello", "version": "test"}))
         self._task = asyncio.create_task(self._pump())
         await asyncio.sleep(0.1)
@@ -124,6 +128,26 @@ def test_unexpected_host_is_refused(host):
         r = await c.get("/status", headers={"Host": host})
         assert r.status == 403
         assert "Host" in (await r.json())["error"]
+        await c.close()
+    run(go())
+
+
+CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/153.0.0.0 Safari/537.36"
+
+
+@pytest.mark.parametrize("ua", [CHROME, CHROME + " about-figma", ""])
+def test_a_web_page_cannot_pose_as_the_plugin(ua, monkeypatch):
+    """A sandboxed iframe on any page has Origin "null" too; only Figma Desktop has its User-Agent."""
+    async def go():
+        c = await make_client()
+        headers = {"Origin": "null", "User-Agent": ua}
+        with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+            await c.ws_connect("/plugin", headers=headers)
+        assert e.value.status == 403
+        assert not bridge.PLUGINS
+        monkeypatch.setenv("FIGMOSHA_ANY_PLUGIN_CLIENT", "1")
+        ws = await c.ws_connect("/plugin", headers=headers)
+        await ws.close()
         await c.close()
     run(go())
 
@@ -309,7 +333,7 @@ def test_peers_counts_only_files_that_said_hello():
         c = await make_client()
         async with FakePlugin(c) as a, FakePlugin(c) as b:
             await asyncio.sleep(0.1)
-            silent = await c.ws_connect("/plugin", headers={"Origin": "null"})
+            silent = await c.ws_connect("/plugin", headers=PLUGIN)
             await a.ws.send_str(json.dumps({"type": "hello", "name": "FileA"}))
             await asyncio.sleep(0.1)
             last = lambda p: [m for m in p.received if m["type"] == "peers"][-1]
@@ -1674,6 +1698,17 @@ class _AutoRig:
         self.restarts += 1
 
 
+async def _until(cond, timeout=5.0):
+    """Wait for `cond`, however slow the computer is; the test asserts it later."""
+    end = asyncio.get_running_loop().time() + timeout
+    while not cond() and asyncio.get_running_loop().time() < end:
+        await asyncio.sleep(0.005)
+
+
+def _state(name):
+    return lambda: (bridge.AUTO_UPDATE or {}).get("state") == name
+
+
 def _offers(plugin):
     return [m for m in plugin.received if m.get("type") == "update" and m.get("latest")]
 
@@ -1685,7 +1720,7 @@ def test_auto_update_installs_without_offering_and_restarts(monkeypatch):
         c = await make_client()
         async with FakePlugin(c) as p:
             task = asyncio.create_task(bridge._update_loop(None))
-            await asyncio.sleep(0.08)
+            await _until(lambda: rig.restarts)
             async with FakePlugin(c) as late:
                 assert _offers(late) == []
             task.cancel()
@@ -1703,10 +1738,12 @@ def test_auto_update_restarts_only_once_the_bridge_is_idle(monkeypatch):
 
     async def go():
         task = asyncio.create_task(bridge._update_loop(None))
-        await asyncio.sleep(0.06)
+        await _until(_state("installed"))
+        await asyncio.sleep(0.03)                  # some idle polls go by
         assert rig.applied == ["9.0.0"] and rig.restarts == 0
         rig.idle = True
-        await asyncio.sleep(0.05)
+        await _until(lambda: rig.restarts)
+        await asyncio.sleep(0.03)                  # a second restart would show
         task.cancel()
     run(go())
     assert rig.restarts == 1
@@ -1719,7 +1756,8 @@ def test_failed_auto_update_offers_nothing_and_waits_for_the_next_check(monkeypa
         c = await make_client()
         async with FakePlugin(c) as p:
             task = asyncio.create_task(bridge._update_loop(None))
-            await asyncio.sleep(0.08)
+            await _until(_state("failed"))
+            await asyncio.sleep(0.05)              # a tight retry loop would show
             task.cancel()
             assert _offers(p) == []
         await c.close()
@@ -1734,7 +1772,7 @@ def test_failed_auto_update_is_tried_again_at_the_next_check(monkeypatch):
 
     async def go():
         task = asyncio.create_task(bridge._update_loop(None))
-        await asyncio.sleep(0.09)
+        await _until(lambda: len(rig.applied) >= 2)
         task.cancel()
     run(go())
     assert len(rig.applied) >= 2
@@ -1871,7 +1909,7 @@ def test_a_release_that_still_reports_the_old_version_is_not_restarted_for_again
 
     async def go():
         task = asyncio.create_task(bridge._update_loop(None))
-        await asyncio.sleep(0.05)
+        await _until(_state("failed"))
         task.cancel()
     run(go())
     assert rig.applied == [] and rig.restarts == 0
@@ -1887,7 +1925,7 @@ def test_auto_update_marks_the_version_it_restarts_for(monkeypatch):
 
     async def go():
         task = asyncio.create_task(bridge._update_loop(None))
-        await asyncio.sleep(0.05)
+        await _until(lambda: seen)
         task.cancel()
     run(go())
     assert seen["to"] == "9.0.0"
@@ -1903,7 +1941,7 @@ def test_a_failed_restart_keeps_the_update_loop_alive(monkeypatch):
 
     async def go():
         task = asyncio.create_task(bridge._update_loop(None))
-        await asyncio.sleep(0.09)
+        await _until(lambda: rig.restarts >= 2 and _state("failed")())
         alive = not task.done()
         task.cancel()
         return alive

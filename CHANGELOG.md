@@ -10,6 +10,16 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.8.1] — 2026-12-22
+
+### Security
+
+- A web page can no longer pose as the plugin. A page in a browser could open the
+  plugin socket from a sandboxed iframe and send a task to the chat agent, which
+  runs with permissions bypassed. The bridge now accepts the plugin socket only
+  from Figma Desktop. For an unofficial Figma client, start the bridge with
+  `FIGMOSHA_ANY_PLUGIN_CLIENT=1`.
+
 ## [2.8.0] — 2026-12-18
 
 ### Added

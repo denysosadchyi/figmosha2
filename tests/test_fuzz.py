@@ -31,6 +31,9 @@ SEEDS = int(os.environ.get("FIGMOSHA_FUZZ_SEEDS", "5"))
 
 # ─── scenario fuzzer ──────────────────────────────────────────────────────
 
+PLUGIN = {"Origin": "null", "User-Agent": "Mozilla/5.0 Figma/126.13.7 Electron/45.8.0"}
+
+
 async def scenario(seed):
     rng = random.Random(seed)
     c = await make_client()
@@ -120,7 +123,7 @@ def test_hostile_plugin_messages_do_not_break_the_bridge():
     async def go():
         c = await make_client()
         async with SandboxPlugin(c, "Good", "docGOOD01"):
-            bad = await c.ws_connect("/plugin", headers={"Origin": "null"})
+            bad = await c.ws_connect("/plugin", headers=PLUGIN)
             for msg in HOSTILE_PLUGIN_MESSAGES:
                 await bad.send_str(msg)
             await bad.send_bytes(b"\x00\xff binary")
@@ -140,7 +143,7 @@ def test_duplicate_and_late_results_are_ignored():
     must not complete some other caller's request or corrupt state."""
     async def go():
         c = await make_client()
-        ws = await c.ws_connect("/plugin", headers={"Origin": "null"})
+        ws = await c.ws_connect("/plugin", headers=PLUGIN)
         await ws.send_str(json.dumps({"type": "hello", "name": "A", "docSig": "docAAAAAA"}))
         await asyncio.sleep(0.05)
         task = asyncio.create_task(call(c, {"op": "x"}, timeout=2))
