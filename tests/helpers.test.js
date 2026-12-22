@@ -103,5 +103,67 @@ check("sel maps selection", h.sel(), [
   { id: "1:2", name: "Btn", type: "FRAME", w: 100, h: 40 },
 ]);
 
-console.log(failed ? `\n${failed} FAILED` : "\nall helper checks passed");
-process.exit(failed ? 1 : 0);
+// scroll: resize() pins both axes in Figma, so the other axis must hug again
+const list = h.frame(parent, { layout: "V" });
+threw = false;
+try { h.scroll(list); } catch (e) { threw = /Pass h/.test(e.message); }
+check("scroll refuses a hugging frame without a size", threw, true);
+h.scroll(list, { h: 400 });
+check("scroll fixes the height, keeps the width hugging",
+      [list.height, list.primaryAxisSizingMode, list.counterAxisSizingMode], [400, "FIXED", "AUTO"]);
+check("scroll clips and overflows", [list.clipsContent, list.overflowDirection], [true, "VERTICAL"]);
+const row = h.scroll(h.frame(parent, { layout: "H" }), { w: 300 });
+check("a row scrolls sideways", [row.width, row.overflowDirection], [300, "HORIZONTAL"]);
+
+// slot
+function makeComp(parentNode) {
+  const defs = {};
+  const c = {
+    type: "COMPONENT", key: "c", parent: parentNode || null, frames: [],
+    componentPropertyDefinitions: defs, deleted: [],
+    addComponentProperty(name, type, dflt, o) {
+      const id = `${name}#1:${Object.keys(defs).length}`;
+      defs[id] = Object.assign({ type }, o);
+      return id;
+    },
+    deleteComponentProperty(id) { delete defs[id]; },
+    findOne(fn) { return this.frames.find(fn) || null; },
+  };
+  return c;
+}
+function slotFrame(comp, name, children) {
+  const s = { type: "FRAME", name, parent: comp, children: children || [], componentPropertyReferences: null };
+  comp.frames.push(s);
+  return s;
+}
+const itemSet = { type: "COMPONENT_SET", key: "set" };
+const inst = { type: "INSTANCE", getMainComponentAsync: async () => ({ type: "COMPONENT", key: "v", parent: itemSet }) };
+const rejects = async (fn, re) => { try { await fn(); return false; } catch (e) { return re.test(e.message); } };
+
+(async () => {
+  const comp = makeComp();
+  const dates = slotFrame(comp, "dates", [inst, inst]);
+  const id = await h.slot(dates);
+  check("slot is linked to the frame", dates.componentPropertyReferences.slotContentId, id);
+  check("slot prefers the item's component set, once",
+        comp.componentPropertyDefinitions[id].preferredValues, [{ type: "COMPONENT_SET", key: "set" }]);
+  check("slot twice is a no-op", [await h.slot(dates), Object.keys(comp.componentPropertyDefinitions).length], [id, 1]);
+  const other = await h.slot(slotFrame(comp, "dates"));
+  check("a second frame with that name gets its own slot", other !== id, true);
+
+  const set = Object.assign(makeComp(), { type: "COMPONENT_SET" });
+  const a = await h.slot(slotFrame(makeComp(set), "list"));
+  const b = await h.slot(slotFrame(makeComp(set), "list"));
+  check("variants share one slot property", [a === b, Object.keys(set.componentPropertyDefinitions).length], [true, 1]);
+
+  check("slot refuses a frame in an instance",
+        await rejects(() => h.slot({ type: "FRAME", name: "x", parent: { type: "INSTANCE" } }), /main component/), true);
+  const broken = makeComp();
+  const grid = slotFrame(broken, "grid");
+  Object.defineProperty(grid, "componentPropertyReferences", { get: () => null, set() { throw new Error("no"); } });
+  check("a failed slot leaves no property behind",
+        [await rejects(() => h.slot(grid), /no/), Object.keys(broken.componentPropertyDefinitions).length], [true, 0]);
+
+  console.log(failed ? `\n${failed} FAILED` : "\nall helper checks passed");
+  process.exit(failed ? 1 : 0);
+})();

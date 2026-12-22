@@ -479,6 +479,8 @@ def test_two_documents_sharing_a_name_stay_ambiguous():
     ("in an unloaded font Inter Bold", "h.setText"),
     ("teamlibrary permission not specified in manifest", "manifest.json"),
     ("Unable to find a variant matching", "h.variantsOf"),
+    ("in appendChild: Cannot move node. New parent is an instance or is inside of an instance", "h.slot"),
+    ("Slot property cannot be applied to this frame node", "h.slot"),
     ("something entirely unrecognised", None),
 ])
 def test_find_hint(error_text, expected):

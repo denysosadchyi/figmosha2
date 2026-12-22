@@ -121,6 +121,12 @@ the ones left in a new block, if they still make sense.
 When only one option can be true (blue or green), use a ```choice block instead,
 in the same format. Never put both blocks in one reply.
 Open questions you need answered go in a ```questions block, one per line.
+Repeated instances of one component in a frame of a main component (select, dropdown,
+menu, list, carousel) should be a slot, so that instances can take more or fewer items.
+In a component you build, do it at once with await h.slot(frame). In a component that
+was there before, do not convert it unasked: offer it as a next step and name the frame.
+Skip it when the count is fixed by meaning (5 stars, 7 week days).
+For a carousel or a long list also offer or add scroll: h.scroll(frame, {{h: 400}}).
 """
 
 # The chat language, from the plugin settings: Claude's replies and the bridge's own notes.

@@ -30,6 +30,7 @@ Helpers available inside exec'd code (as `h.*`):
     h.sel()                     h.resolve(idOrAlias)
     h.hex("#1a2b3c")            h.solid("#1a2b3c", opacity?)
     h.frame(parent, {layout, w, h, spacing, padding, align, fill, radius, name})
+    h.slot(frame, {name, description})                     h.scroll(frame, {h, w, dir})
     h.node(id)                  h.var_(idOrKey)
     h.importComp(key)           h.importVar(key)
 """

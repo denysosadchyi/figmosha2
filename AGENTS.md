@@ -168,6 +168,8 @@ The plugin runtime exposes a small helper namespace. Use these to keep scripts s
 | `h.hex("#1a2b3c")` | Hex to Figma's 0..1 `{r,g,b}` |
 | `h.solid("#1a2b3c", opacity?)` | Ready-to-assign paint array |
 | `h.frame(parent, opts)` | Frame with auto-layout applied in the right order |
+| `await h.slot(frame, {name, description})` | Frame in a main component becomes a slot (call it per variant in a set) |
+| `h.scroll(frame, {h, w, dir})` | Frame scrolls in the prototype: fixed size, clip, overflow |
 | `await h.node(id)` | Shorthand for `figma.getNodeByIdAsync(id)` |
 | `await h.var_(idOrKey)` | Resolve a variable from instance, local id, or library key |
 | `await h.importComp(key)` | `figma.importComponentByKeyAsync(key)` |
@@ -281,6 +283,25 @@ const f = h.frame(parent, {
   fill: "#ffffff", radius: 8, name: "Card",
 })
 ```
+
+### Slots for repeating items
+
+A list, dropdown, menu or carousel inside a main component, with the same instance
+repeated in one frame, should be a **slot**: an instance can then take more or fewer items.
+
+```js
+await h.slot(dates)              // the frame that holds the repeated instances
+h.scroll(dates, { h: 400 })      // carousels and long lists: scrolls in the prototype
+```
+
+- Building a new component: make the slot right away. A component that already exists:
+  offer it first, do not convert silently.
+- No slot when the count is fixed by meaning (5 rating stars, 7 week days, an icon pair).
+- Fill a slot in an instance with `slot.appendChild(...)`, not `setProperties`. The ids of the
+  items inside change after that, so read `slot.children` again.
+- After `slot.resetSlot()`, end the exec. An `appendChild` in the same exec leaves unreadable children.
+- `node.type` can still say `FRAME` for a converted slot. Check
+  `node.componentPropertyReferences.slotContentId`.
 
 ### Two-stage workflow for big builds
 

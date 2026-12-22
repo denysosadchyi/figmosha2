@@ -7,7 +7,7 @@ figma.showUI(__html__, { width: 220, height: 28, title: "Figmosha", themeColors:
 // disk and asks for a re-Run when they differ, because a running plugin keeps
 // the code it started with. Bump it on every change to plugin/ —
 // python3 tools/bump_plugin.py does it (or the tools/pre-commit hook).
-const PLUGIN_VERSION = "2026-12-22.2";
+const PLUGIN_VERSION = "2026-12-22.3";
 
 // Tell the UI which file we're in, so it can register this connection with the
 // bridge by name (figma.root.name). The bridge routes --target by that name.
@@ -623,6 +623,82 @@ const HELPERS = {
     if (opts.fill != null) f.fills = opts.fill === false ? [] : HELPERS.solid(opts.fill);
     if (opts.radius != null) f.cornerRadius = opts.radius;
     return f;
+  },
+
+  // Turn a frame inside a main component into a slot, so an instance can take
+  // more or fewer items. Existing instances keep their overrides. The components
+  // already in the frame become the slot's preferred values. In a component set,
+  // call it on the same-named frame of each variant: they share one property.
+  // Returns the property id. (frame.type may still read "FRAME" afterwards;
+  // componentPropertyReferences.slotContentId is what tells.)
+  async slot(frame, opts) {
+    opts = opts || {};
+    if (!frame || frame.type !== "FRAME" && frame.type !== "SLOT") {
+      throw new Error("h.slot: expected a frame inside a main component");
+    }
+    const slotId = (n) => n.componentPropertyReferences && n.componentPropertyReferences.slotContentId;
+    if (slotId(frame)) return slotId(frame);
+    let comp = frame.parent;
+    while (comp && comp.type !== "COMPONENT" && comp.type !== "INSTANCE") comp = comp.parent;
+    if (!comp || comp.type === "INSTANCE") {
+      throw new Error("h.slot: \"" + frame.name + "\" is not inside a main component"
+        + (comp ? " (it is in an instance: change its main component)" : ""));
+    }
+    const owner = comp.parent && comp.parent.type === "COMPONENT_SET" ? comp.parent : comp;
+    const name = opts.name || frame.name;
+
+    const preferred = [];
+    for (const child of frame.children) {
+      if (child.type !== "INSTANCE") continue;
+      const main = await child.getMainComponentAsync();
+      if (!main) continue;
+      const src = main.parent && main.parent.type === "COMPONENT_SET" ? main.parent : main;
+      if (!preferred.some((p) => p.key === src.key)) preferred.push({ type: src.type, key: src.key });
+    }
+
+    // The same slot in another variant: share its property. One already used in
+    // this variant belongs to a different frame that happens to have this name.
+    const defs = owner.componentPropertyDefinitions;
+    const shared = Object.keys(defs).find((id) => defs[id].type === "SLOT"
+      && id.replace(/#[^#]*$/, "") === name && !comp.findOne((n) => slotId(n) === id));
+    const extra = { preferredValues: preferred };
+    if (opts.description) extra.description = opts.description;
+    const id = shared || owner.addComponentProperty(name, "SLOT", "", extra);
+    try {
+      frame.componentPropertyReferences =
+        Object.assign({}, frame.componentPropertyReferences, { slotContentId: id });
+    } catch (e) {
+      if (!shared) owner.deleteComponentProperty(id);   // no orphan property left behind
+      throw e;
+    }
+    return id;
+  },
+
+  // Make a frame scroll in the prototype: a fixed size, clipped content and
+  // overflow. dir: "V" | "H" | "BOTH", by default the layout direction.
+  // A hugging frame never scrolls, so it needs a size (h or w).
+  scroll(frame, opts) {
+    opts = opts || {};
+    const dir = String(opts.dir || (frame.layoutMode === "HORIZONTAL" ? "H" : "V")).toUpperCase();
+    if (["V", "H", "BOTH"].indexOf(dir) < 0) throw new Error("h.scroll: dir must be V, H or BOTH");
+    const auto = frame.layoutMode === "VERTICAL" || frame.layoutMode === "HORIZONTAL";
+    const wProp = frame.layoutMode === "HORIZONTAL" ? "primaryAxisSizingMode" : "counterAxisSizingMode";
+    const hProp = frame.layoutMode === "HORIZONTAL" ? "counterAxisSizingMode" : "primaryAxisSizingMode";
+    if (dir !== "H" && opts.h == null && auto && frame[hProp] === "AUTO") {
+      throw new Error("h.scroll: the frame hugs its height, so nothing can scroll. Pass h, smaller than the content");
+    }
+    if (dir !== "V" && opts.w == null && auto && frame[wProp] === "AUTO") {
+      throw new Error("h.scroll: the frame hugs its width, so nothing can scroll. Pass w, smaller than the content");
+    }
+    if (opts.w != null || opts.h != null) {
+      const wMode = opts.w != null ? "FIXED" : frame[wProp];
+      const hMode = opts.h != null ? "FIXED" : frame[hProp];
+      frame.resize(opts.w != null ? opts.w : frame.width, opts.h != null ? opts.h : frame.height);
+      if (auto) { frame[wProp] = wMode; frame[hProp] = hMode; }   // resize() pins both axes
+    }
+    frame.clipsContent = true;
+    frame.overflowDirection = { V: "VERTICAL", H: "HORIZONTAL", BOTH: "BOTH" }[dir];
+    return frame;
   },
 
   // Accept "page" / "sel" alongside a real node id, so callers can say

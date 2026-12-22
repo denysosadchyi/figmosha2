@@ -101,7 +101,7 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.9.1"
+VERSION = "2.10.0"
 REPO = "denysosadchyi/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
 UPDATE_MIN_GAP = 10 * 60     # seconds: a plugin start checks again only after this long
@@ -486,6 +486,10 @@ ERROR_HINTS = [
      "use h.setText(node, text) or h.withFonts(root, fn) — they autoload fonts"),
     ("Cannot find font",
      "fontName may be missing or mixed — check node.fontName before loading"),
+    ("New parent is an instance or is inside of an instance",
+     "an instance takes new children only in a slot: run await h.slot(frame) on that frame in the main component, then append to the slot in the instance"),
+    ("Slot property cannot be applied",
+     "only a frame inside a main component can be a slot (not a group, a grid frame or an instance): await h.slot(frame)"),
     ("appendChild",
      "create node, then parent.appendChild(node) BEFORE setting layoutMode/resize/itemSpacing/padding"),
     ("Unable to find a variant",

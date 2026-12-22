@@ -152,7 +152,7 @@ Each arrow carries a request out and its result back. Every open file running th
 
 - **Small Python code.** The server is `bridge.py` plus `chat.py` for the chat, and the CLI is `figmosha.py`. About 2,600 lines in total. One dependency (`aiohttp`). No npm. No frameworks.
 - **Custom Figma plugin**, about 2,500 lines (JS + HTML), most of it the chat window. Imported in dev mode, so there is nothing to publish.
-- **22 helpers** baked into the plugin runtime as `h.*` so scripts stay short and safe (`h.bF`, `h.setText`, `h.withFonts`, `h.frame`, `h.hex`, `h.sel`, `h.ck`, …).
+- **24 helpers** baked into the plugin runtime as `h.*` so scripts stay short and safe (`h.bF`, `h.setText`, `h.withFonts`, `h.frame`, `h.hex`, `h.sel`, `h.ck`, …).
 - **13 high-level CLI subcommands** for common ops (`doctor`, `targets`, `sel`, `tree`, `find`, `text`, `variant`, `clone`, `rm`, `icomp`, `clear`, …).
 - **`figmosha doctor`** walks the whole chain — bridge, plugin, round trip, which file is open — and names the fix at whichever link is broken.
 - **Smart error hints** in responses — when a script fails with a known-pattern error, the response includes a `hint` field telling you how to fix it.
@@ -501,6 +501,8 @@ new Function("figma", "print", "h", `return (async () => { <YOUR CODE> })();`)(f
 | `h.hex("#1a2b3c")` | Hex to Figma's 0..1 `{r,g,b}` |
 | `h.solid("#1a2b3c", opacity?)` | Ready-to-assign paint array |
 | `h.frame(parent, opts)` | Frame with auto-layout applied in the right order |
+| `await h.slot(frame, {name, description})` | Frame in a main component becomes a slot (call it per variant in a set) |
+| `h.scroll(frame, {h, w, dir})` | Frame scrolls in the prototype: fixed size, clip, overflow |
 | `await h.node(id)` | Shorthand for `figma.getNodeByIdAsync(id)` |
 | `await h.var_(idOrKey)` | Resolve variable from instance, local id, or library key |
 | `await h.importComp(key)` | `figma.importComponentByKeyAsync(key)` |

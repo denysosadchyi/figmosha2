@@ -10,6 +10,18 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.10.0] — 2026-12-22
+
+### Added
+
+- **The chat agent knows slots.** When one component repeats in a frame (select,
+  dropdown, menu, list, carousel), the agent makes that frame a slot in the
+  components it builds, and offers it as a next step in the ones you already have.
+- `h.slot(frame)` turns a frame of a main component into a slot. Instances keep
+  their overrides. Variants of a set share one slot property.
+- `h.scroll(frame, {h})` makes a carousel or a long list scroll in the prototype.
+- Hints for the errors about adding a layer to an instance and about slots.
+
 ## [2.9.1] — 2026-12-22
 
 ### Changed
