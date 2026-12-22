@@ -7,7 +7,7 @@ the canvas.
 Figmosha is a small Figma plugin and a small program on your computer. It uses
 your own Claude Code, Codex or Antigravity login. It adds no new account.
 
-<img width="760" alt="The Figmosha chat in Figma, with three chat tabs. Claude answers with a table of eight frames and their sizes, a short note under the table and two buttons, A and B, with next steps." src="docs/img/chat.png" />
+<img width="760" alt="The Figmosha chat in Figma, with three chat tabs. Claude answers with a table of four frames and their sizes. Under it are three next steps with checkboxes, two of them ticked, and the button Do selected (2)." src="docs/img/chat.png" />
 
 ## What you can do
 
@@ -26,8 +26,9 @@ The agent reads the file, changes it and tells you what it did. You can:
   line shows the current step. The stop button stops the task.
 - **Add images.** Use the clip button, or paste an image from the clipboard.
 - **Quote a message.** Reply to an earlier message in the chat.
-- **Click a next step.** The agent can show up to four buttons, A to D. One
-  click sends that choice.
+- **Pick next steps.** The agent can offer up to four next steps. Tick several
+  and press Do selected, or click the text of one to run it at once. When only
+  one answer fits, you get buttons, A to D.
 - **Answer questions.** The agent can ask questions. Each question has its own
   answer field.
 - **Use commands.** Type `/` to see the commands. `/clear` starts a new
@@ -146,7 +147,7 @@ Click the gear icon next to the chat icon to open the settings.
 
 The settings apply to all your files.
 
-<img width="760" alt="The chat in the dark theme, with Figma also in its dark theme: three chat tabs, a table of frames, a short note and two buttons, A and B." src="docs/img/dark.png" />
+<img width="760" alt="The chat in the dark theme, with Figma also in its dark theme: three chat tabs, a table of frames, three next steps with checkboxes and the button Do selected (2)." src="docs/img/dark.png" />
 
 ### Welcome screen
 
