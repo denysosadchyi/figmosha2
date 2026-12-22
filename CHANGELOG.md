@@ -10,6 +10,12 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.9.1] — 2026-12-22
+
+### Changed
+
+- The Do selected button is as wide as the steps above it.
+
 ## [2.9.0] — 2026-12-22
 
 ### Changed
