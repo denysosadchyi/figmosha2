@@ -171,8 +171,9 @@ Functions:
 
 - `reset()` — forget all in-memory state (does not touch DATA_DIR)
 - `async shutdown()` — end every Claude process
-- `parse_reply(text) -> (clean_text, actions, questions)` — takes out fenced
-  ` ```actions ` and ` ```questions ` blocks, one item per line; at most 4 actions
+- `parse_reply(text) -> (clean_text, actions, questions, pick)` — takes out fenced
+  ` ```actions `, ` ```choice ` and ` ```questions ` blocks, one item per line; at most
+  4 actions. `pick` is `"one"` for a choice, else None. With both blocks the choice wins
 - `activity_line(tool_use) -> str` — Bash: its description, else `Bash: <cmd>`;
   file tools: `<Tool> <basename>`; anything else: the tool name; at most 120 chars
 
@@ -206,9 +207,14 @@ No `tab` means the first tab; an unknown one is a 404 and starts nothing.
 
 `/status` gets `chat: {busy}` on each file that has a session; busy means any of its tabs works.
 
-Message: `{id, from: me|claude|system, text, t, images?, quote?, answer?, actions?, questions?, error?}`.
+Message: `{id, from: me|claude|system, text, t, images?, quote?, answer?, actions?, pick?, questions?, error?}`.
 Ids grow per tab and keep growing after a restart.
 
+- `actions`: buttons under the last reply. Next steps have checkboxes: Do selected
+  sends all ticked ones as one numbered message. A click on the text of a step runs it at
+  once, or ticks it when some steps are already ticked. With `pick: "one"` they are an
+  either-or choice: A/B/C buttons, one click sends. The agent is told to offer the steps
+  that are left again.
 - `images`: data URLs (png, jpeg, gif, webp). Saved to uploads, shown as
   `/chat/uploads/...`, sent to Claude as image blocks next to the text block.
   Anything else is dropped.
@@ -528,7 +534,7 @@ step 4) and `#onSkip` (Пропустити) sit in sticky bars, so the screen f
 
 `ui.html` keeps the pure chat logic in `<script id="chat-core">` as `ChatCore`:
 
-- `renderText(s)` — escape HTML, then `**bold**`, `` `code` ``, fenced code as
+- `renderText(s)` — escape HTML, then `**bold**` (also around code), `` `code` ``, fenced code as
   `<pre>`, newlines as `<br>`
 - `actionLetter(i)` — A, B, C, D
 - `initialState()` — `{messages: [], busy: false, activity: [], stream: "", commands: []}`

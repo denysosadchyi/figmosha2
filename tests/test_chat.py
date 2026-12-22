@@ -679,7 +679,8 @@ def test_parse_reply_takes_out_actions_and_questions():
     text = ("Готово, макет зібрано.\n\n"
             "```actions\nЗроби темну тему\nДодай мобільну версію\n```\n"
             "```questions\nЯкий шрифт?\nСкільки кольорів?\n```")
-    clean, actions, questions = chat.parse_reply(text)
+    clean, actions, questions, pick = chat.parse_reply(text)
+    assert pick is None
     assert clean == "Готово, макет зібрано."
     assert actions == ["Зроби темну тему", "Додай мобільну версію"]
     assert questions == ["Який шрифт?", "Скільки кольорів?"]
@@ -687,13 +688,29 @@ def test_parse_reply_takes_out_actions_and_questions():
 
 def test_parse_reply_without_blocks_keeps_text():
     assert chat.parse_reply("Просто текст\n```js\nreturn 1\n```") == \
-        ("Просто текст\n```js\nreturn 1\n```", [], [])
+        ("Просто текст\n```js\nreturn 1\n```", [], [], None)
 
 
 def test_parse_reply_limits():
     many = "x\n```actions\n" + "\n".join(f"a{i}" for i in range(10)) + "\n```"
-    _, actions, _ = chat.parse_reply(many)
+    _, actions, _, _ = chat.parse_reply(many)
     assert actions == ["a0", "a1", "a2", "a3"]           # at most 4 buttons
+
+
+def test_parse_reply_choice():
+    assert chat.parse_reply("Колір?\n```choice\nСиній\nЗелений\n```") == \
+        ("Колір?", ["Синій", "Зелений"], [], "one")
+    both = "x\n```actions\nДалі\n```\n```choice\nСиній\nЗелений\n```"
+    assert chat.parse_reply(both) == ("x", ["Синій", "Зелений"], [], "one")
+
+
+def test_choice_reply_is_stored_as_a_choice():
+    async def go():
+        async with bridge_client() as c:
+            await send(c, "dA", "say Колір?\n```choice\nСиній\nЗелений\n```")
+            m = (await idle_with(c, "dA", 1))["messages"][-1]
+            assert (m["actions"], m["pick"]) == (["Синій", "Зелений"], "one")
+    run(go())
 
 
 def test_claude_reply_with_buttons_is_stored_with_them():
@@ -703,7 +720,7 @@ def test_claude_reply_with_buttons_is_stored_with_them():
             h = await idle_with(c, "dA", 1)
             m = h["messages"][-1]
             assert m["text"] == "Зроблено." and m["actions"] == ["Далі", "Стоп"]
-            assert "questions" not in m
+            assert "questions" not in m and "pick" not in m
     run(go())
 
 

@@ -234,7 +234,8 @@
   .mq span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .mrow.flash .msg { box-shadow:0 0 0 2px var(--accent); transition:box-shadow .2s; }
   .mimg { display:block; max-width:220px; max-height:280px; border-radius:var(--r-md); background:var(--surface); }
-  /* actions: A/B/C buttons in a column, only under the last reply */
+  /* actions, only under the last reply: a choice is A/B/C buttons, next steps are
+     rows with a checkbox and one button for all ticked rows */
   .mrow:has(.acts) { width:85%; } .msg:has(.acts) { width:100%; }
   .acts { display:grid; grid-template-columns:1fr; gap:8px; margin:12px 0 4px; }
   .act { font:inherit; font-size:13px; line-height:1.3; text-align:left; display:flex; align-items:center; gap:10px; padding:8px 12px 8px 8px; border:1px solid var(--line2); border-radius:var(--r-md); cursor:pointer; background:var(--surface); color:var(--text); }
@@ -243,6 +244,23 @@
   .act:hover .ak { background:var(--accent-fill); color:var(--on-accent); }
   .act:disabled { opacity:.5; cursor:default; }
   .act:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .acth { font-size:12px; color:var(--muted); }
+  .step { display:flex; border:1px solid var(--line2); border-radius:var(--r-md); background:var(--surface); }
+  .step:has(.pick:checked) { border-color:var(--accent); background:var(--accent-soft); }
+  .step .pickl { flex:none; display:grid; place-items:center; width:38px; cursor:pointer; }
+  .pick { width:16px; height:16px; margin:0; accent-color:var(--accent-fill); cursor:pointer; }
+  .pick:disabled { cursor:default; }
+  .pick:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .step .act { flex:1; min-width:0; min-height:40px; padding:8px 10px 8px 0; border:0; background:none; }
+  .step .act > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .step .act:first-child { padding-left:12px; }
+  .step .act svg { flex:none; width:14px; height:14px; color:var(--faint); }
+  .step:hover { border-color:var(--accent); }
+  .step .act:hover svg { color:var(--accent); }
+  .acts.picking .act svg { visibility:hidden; }
+  .dosel { justify-self:start; min-height:34px; padding:7px 14px; border:0; border-radius:var(--r-md); background:var(--accent-fill); color:var(--on-accent); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+  .dosel:disabled { background:var(--well); color:var(--muted); cursor:default; }
+  .dosel:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   /* questions: each question has its own answer field */
   .mrow:has(.qs) { width:92%; max-width:92%; } .msg:has(.qs) { width:100%; }
   .qs { display:flex; flex-direction:column; gap:8px; margin:12px 0 4px; }
@@ -563,13 +581,16 @@ var ChatCore = (function () {
   // plain text: escape, links, **bold**, new lines
   function inline(s) {
     return esc(s)
-      .replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)\]]/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; })
+      .replace(/https?:\/\/[^\s<\0]+[^\s<\0.,;:!?)\]]/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; })
       .replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>")
       .replace(/\n/g, "<br>");
   }
-  // text outside code blocks: `code` spans keep their text as it is
+  // text outside code blocks: `code` spans keep their text as it is. They wait under a
+  // \0n\0 mark while the rest is formatted, so **bold** can have code inside.
   function spans(s) {
-    return s.split(/`([^`\n]+)`/).map(function (p, i) { return i % 2 ? "<code>" + esc(p) + "</code>" : inline(p); }).join("");
+    var code = [];
+    var marked = s.replace(/\0/g, "").replace(/`([^`\n]+)`/g, function (_, c) { return "\0" + (code.push(c) - 1) + "\0"; });
+    return inline(marked).replace(/\0(\d+)\0/g, function (_, n) { return "<code>" + esc(code[n]) + "</code>"; });
   }
   // Blocks in text outside code blocks: # headings and GFM pipe tables. Other lines stay text.
   // A block takes the line breaks and blank lines next to it: it has its own margins.
@@ -732,6 +753,8 @@ const I18N = {
     notStopped: "Не вийшло зупинити", gone: "Цього повідомлення вже немає",
     answers: "Відповіді {d} з {n}", yourAnswer: "Твоя відповідь", answerTo: "Відповідь на питання {i}",
     sendAnswer: "Надіслати відповідь",
+    steps: "Що далі? Можна кілька", step: "Що далі?", choice: "Вибери один варіант", stepNow: "Зробити зараз",
+    pick: "Позначити: {x}", doSel: "Зробити вибране", doSelN: "Зробити вибране ({n})", doMany: "Зроби по черзі:",
     rerunTitle: "Плагін оновився", rerunSub: "Зараз стара версія", rerunGo: "Перезапустити",
     updTitle: "Нова версія {v}", updYours: "У тебе {c}",
     updGo: "Що нового", skip: "Пропустити", quote: "Цитувати",
@@ -765,6 +788,8 @@ const I18N = {
     notStopped: "Could not stop", gone: "This message is gone",
     answers: "Answers {d} of {n}", yourAnswer: "Your answer", answerTo: "Answer to question {i}",
     sendAnswer: "Send the answer",
+    steps: "What next? Pick any", step: "What next?", choice: "Pick one option", stepNow: "Do it now",
+    pick: "Select: {x}", doSel: "Do selected", doSelN: "Do selected ({n})", doMany: "Do these one by one:",
     rerunTitle: "The plugin is updated", rerunSub: "This is the old one", rerunGo: "Restart",
     updTitle: "New version {v}", updYours: "You have {c}",
     updGo: "Release notes", skip: "Skip", quote: "Quote",
@@ -1081,7 +1106,7 @@ let welcomeOn = false;  // the welcome screen is open (see showWelcome)
 let onboardOn = false;  // the first-run onboarding is open (see showOnboard)
 let unread = false;
 let busySince = 0, stopping = false;
-let quoteId = null, attached = [], qDraft = {}, focusNext = null;
+let quoteId = null, attached = [], qDraft = {}, picks = {}, focusNext = null;   // picks: message id -> ticked steps
 // Tabs. The variables above hold the open tab; keepView() and showView() swap them.
 // tabs null: an older bridge with one chat per file, so no panel and no tab ids.
 let tabs = null, tabMax = 0, activeTab = null, chatFresh = false;
@@ -1175,6 +1200,7 @@ function refusedEvent(ev, tab) {
   toast(ev.request === "chat-tab-new" && ev.status === 409 ? t("tabFull", { n: tabMax }) : ev.status === 404 ? t("tabGone") : t("notSent"));
   if (ev.request && ev.request !== "chat-send") return;
   const key = tab || "", body = lastSent[key];
+  if (key === (activeTab || "")) { cMsgs._html = null; renderChat(); }   // the buttons under the reply work again
   if (!body) return;
   delete lastSent[key];
   const images = body.images || [];
@@ -1194,9 +1220,9 @@ function refusedEvent(ev, tab) {
 // The bridge keeps the list and sends all of it on every change ("tabs"). Which tab is open,
 // the drafts and the new reply marks belong to this window only.
 const emptyView = () => ({ chat: C.initialState(), busySince: 0, stopping: false, text: "", quoteId: null,
-                           attached: [], qDraft: {}, stick: true, top: 0, fresh: false });
+                           attached: [], qDraft: {}, picks: {}, stick: true, top: 0, fresh: false });
 function keepView() {
-  views[activeTab] = { chat, busySince, stopping, text: cInput.value, quoteId, attached, qDraft,
+  views[activeTab] = { chat, busySince, stopping, text: cInput.value, quoteId, attached, qDraft, picks,
                        stick: chatStick, top: cMsgs.scrollTop, fresh: chatFresh };
 }
 function switchTab(id, { load = true, focus = false } = {}) {
@@ -1205,7 +1231,7 @@ function switchTab(id, { load = true, focus = false } = {}) {
   const v = views[id] || emptyView(), commands = chat.commands;
   delete views[id];
   activeTab = id;
-  ({ chat, busySince, stopping, attached, qDraft } = v);
+  ({ chat, busySince, stopping, attached, qDraft, picks } = v);
   if (commands.length) chat = Object.assign({}, chat, { commands });   // the same list for every tab
   chatFresh = v.fresh; focusNext = null; cmdShut = null;
   cInput.value = v.text; grow(cInput);
@@ -1551,11 +1577,48 @@ function noticeHtml() {
     + `<button type="button" class="nskip" data-n="skip" aria-label="${t("skip")}" title="${t("skip")}">${XS}</button></div>`;
 }
 
+const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M13 6l6 6l-6 6"/></svg>';
+// pick "one": an either-or choice, A/B/C buttons. Else next steps: tick several, or click
+// the text of one to run it at once.
+function actsHtml(m) {
+  const head = (key) => `<div class="acth">${t(key)}</div>`;
+  if (m.pick === "one") {
+    return `<div class="acts">${head("choice")}${m.actions.map((x, i) => `<button type="button" class="act" data-act="${C.esc(x)}"><span class="ak" aria-hidden="true">${C.actionLetter(i)}</span><span>${C.esc(x)}</span></button>`).join("")}</div>`;
+  }
+  const many = m.actions.length > 1;
+  return `<div class="acts steps" data-m="${m.id}">${head(many ? "steps" : "step")}${m.actions.map((x, i) => `<div class="step">`
+    + (many ? `<label class="pickl"><input type="checkbox" class="pick" data-i="${i}" aria-label="${t("pick", { x: C.esc(x) })}"></label>` : "")
+    + `<button type="button" class="act" data-act="${C.esc(x)}" title="${t("stepNow")}"><span>${C.esc(x)}</span>${GO_SVG}</button></div>`).join("")}`
+    + (many ? `<button type="button" class="dosel" disabled>${t("doSel")}</button>` : "") + `</div>`;
+}
+// The ticks live in picks, not in the html, so a tick does not draw the list again.
+function syncPicks() {
+  const box = cMsgs.querySelector(".steps"); if (!box) return;
+  const on = picks[box.dataset.m] || [], go = box.querySelector(".dosel");
+  box.querySelectorAll(".pick").forEach((c) => { c.checked = on.includes(+c.dataset.i); });
+  box.classList.toggle("picking", on.length > 0);
+  box.querySelectorAll(".act").forEach((b) => { b.title = on.length ? "" : t("stepNow"); });
+  if (go) { go.disabled = !on.length; go.textContent = on.length ? t("doSelN", { n: on.length }) : t("doSel"); }
+}
+function togglePick(id, i) {
+  const on = picks[id] || [];
+  picks[id] = on.includes(i) ? on.filter((x) => x !== i) : on.concat(i).sort();
+  syncPicks();
+}
+// Send from the buttons under a reply. They lock until the bridge answers.
+function sendActs(box, text) {
+  const all = box.querySelectorAll("button, input");
+  all.forEach((x) => { x.disabled = true; });
+  if (chatSend({ text })) { cMsgs._seen = false; return; }
+  all.forEach((x) => { x.disabled = false; });
+  syncPicks();
+}
+
 function rowHtml(m, last, ans) {
   const quote = m.quote ? `<button type="button" class="mq" data-goto="${m.quote.id}"><b>${whoName(m.quote)}</b><span>${C.esc(m.quote.text)}</span></button>` : "";
   const imgs = (m.images || []).map((u) => `<img class="mimg" src="${C.esc(BRIDGE + u)}" alt="">`).join("");
   const acts = m.actions && m === last && m.from === "claude" && !chat.busy
-    ? `<div class="acts">${m.actions.map((x, i) => `<button type="button" class="act" data-act="${C.esc(x)}"><span class="ak" aria-hidden="true">${C.actionLetter(i)}</span><span>${C.esc(x)}</span></button>`).join("")}</div>` : "";
+    ? actsHtml(m) : "";
   const text = (m.text || "").trim();
   const bubble = text || m.questions || acts ? `<div class="msg ${m.from}${m.from === "system" && !m.error ? " info" : ""}">${quote}${C.renderText(text)}${m.questions ? qsHtml(m, ans) : ""}${acts}</div>` : quote;
   return `<div class="mrow ${m.from}" data-mid="${m.id}">${imgs}${bubble}<div class="mfoot"><small class="meta">${hhmm(m.t)}</small>${m.from === "system" ? "" : `<button type="button" class="qbtn" data-q="${m.id}" aria-label="${t("quote")}" title="${t("quote")}">${QUOTE_SVG}</button>`}</div></div>`;
@@ -1616,6 +1679,7 @@ function renderChat() {
       if (f.dataset.k === ak || f.dataset.k === focusNext) t.focus({ preventScroll: true });
     });
     focusNext = null;
+    syncPicks();
     box._seen = true;
   }
   if (chatStick) stickBottom();
@@ -1736,10 +1800,21 @@ cMsgs.addEventListener("click", (e) => {
     else toast(t("gone"));
     return;
   }
+  const go = e.target.closest(".dosel");
+  if (go) {
+    const box = go.closest(".acts"), acts = box.querySelectorAll(".act");
+    const list = (picks[box.dataset.m] || []).map((i) => acts[i].dataset.act);
+    if (list.length) sendActs(box, list.length === 1 ? list[0] : t("doMany") + "\n" + list.map((x, i) => (i + 1) + ". " + x).join("\n"));
+    return;
+  }
   const b = e.target.closest(".act"); if (!b) return;
-  b.closest(".acts").querySelectorAll(".act").forEach((x) => x.disabled = true);
-  if (chatSend({ text: b.dataset.act })) cMsgs._seen = false;
-  else b.closest(".acts").querySelectorAll(".act").forEach((x) => x.disabled = false);
+  const box = b.closest(".acts"), pick = box.classList.contains("picking") && b.closest(".step").querySelector(".pick");
+  if (pick) togglePick(box.dataset.m, +pick.dataset.i);   // some are ticked: a click must not drop them
+  else sendActs(box, b.dataset.act);
+});
+cMsgs.addEventListener("change", (e) => {
+  const c = e.target.closest(".pick");
+  if (c) togglePick(c.closest(".acts").dataset.m, +c.dataset.i);
 });
 cMsgs.addEventListener("input", (e) => { const f = e.target.closest(".qf"); if (!f) return; qDraft[f.dataset.k] = e.target.value; grow(e.target); });
 cMsgs.addEventListener("keydown", (e) => {

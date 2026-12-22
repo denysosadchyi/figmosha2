@@ -560,6 +560,10 @@ function coreTests() {
         '<div class="mtable"><table><thead><tr><th>&lt;img src=x onerror=1&gt;</th></tr></thead><tbody><tr><td>&quot;</td></tr></tbody></table></div>');
   check("pipes inside a code block are not a table", C.renderText("```\n| a |\n|---|\n```"), "<pre>| a |\n|---|</pre>");
 
+  check("bold with code inside", C.renderText("**`a*b` Number:** x"), "<b><code>a*b</code> Number:</b> x");
+  check("code next to a link, a stray mark", C.renderText("https://a.co/x`c`\0" + "0\0"),
+        '<a href="https://a.co/x" target="_blank" rel="noopener">https://a.co/x</a><code>c</code>0');
+
   check("action letters", [0, 1, 2, 3].map(C.actionLetter), ["A", "B", "C", "D"]);
 
   // reduce: the chat view state

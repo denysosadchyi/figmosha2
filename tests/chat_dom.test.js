@@ -321,7 +321,7 @@ async function actionsAndQuestions() {
     msg(2, "claude", "Що далі?", { actions: ["Зроби темну тему", "Залиш так"] }),
   ] });
   check("buttons only under the last reply", p.d.querySelectorAll(".act").length, 2);
-  check("buttons are lettered A, B", [...p.d.querySelectorAll(".act .ak")].map((x) => x.textContent), ["A", "B"]);
+  check("next steps have checkboxes, no letters", [p.d.querySelectorAll(".pick").length, p.d.querySelectorAll(".act .ak").length], [2, 0]);
   p.d.querySelector(".act").click();
   check("a button sends its text", p.chatSends().pop(), { type: "chat-send", text: "Зроби темну тему" });
   truthy("buttons lock after a click", [...p.d.querySelectorAll(".act")].every((b) => b.disabled));
@@ -1179,8 +1179,9 @@ async function quoteEdges() {
 }
 
 async function actionEdges() {
-  const p = await open({ history: [msg(1, "claude", "Вибери", { actions: ["Так <b>", "Ні", "Може"] })] });
+  const p = await open({ history: [msg(1, "claude", "Вибери", { actions: ["Так <b>", "Ні", "Може"], pick: "one" })] });
   check("three buttons lettered A B C", [...p.d.querySelectorAll(".act .ak")].map((x) => x.textContent), ["A", "B", "C"]);
+  check("a choice has no checkboxes", p.d.querySelectorAll(".pick, .dosel").length, 0);
   check("button text is escaped", p.d.querySelector(".act span:last-child").textContent, "Так <b>");
   p.ws().readyState = 3;
   p.d.querySelectorAll(".act")[1].click();
@@ -1203,6 +1204,46 @@ async function actionEdges() {
   await wait();
   check("idle: buttons are back", b.d.querySelectorAll(".act").length, 1);
   b.close();
+}
+
+async function pickSteps() {
+  const p = await open({ history: [msg(1, "claude", "Далі?", { actions: ["Один", "Два <b>", "Три"] })] });
+  const picks = () => [...p.d.querySelectorAll(".pick")], acts = () => [...p.d.querySelectorAll(".act")];
+  const go = () => p.d.querySelector(".dosel"), sent = p.chatSends().length;
+  check("nothing ticked: Do selected is off", go().disabled, true);
+  picks()[2].click();
+  check("one ticked", [go().disabled, go().textContent], [false, p.tr("doSelN").replace("{n}", 1)]);
+  acts()[1].click();
+  check("with a tick, a click on the text ticks too", picks().map((x) => x.checked), [false, true, true]);
+  check("ticks send nothing", p.chatSends().length, sent);
+
+  p.push({ kind: "message", message: msg(1, "claude", "Далі, друже?", { actions: ["Один", "Два <b>", "Три"] }) });
+  await wait();
+  check("the ticks stay when the list is drawn again", picks().map((x) => x.checked), [false, true, true]);
+
+  p.ws().readyState = 3;
+  go().click();
+  check("no bridge: the ticks stay and work", [go().disabled, picks().map((x) => x.checked)], [false, [false, true, true]]);
+  p.ws().readyState = 1;
+  go().click();
+  check("ticked steps go as one numbered message", p.chatSends().pop().text, p.tr("doMany") + "\n1. Два <b>\n2. Три");
+  const locked = () => [...p.d.querySelectorAll(".acts button, .acts input")].every((b) => b.disabled);
+  truthy("everything locks after a send", locked());
+  p.push({ kind: "refused", request: "chat-send", status: 409 });
+  await wait();
+  check("a refused send unlocks them", [locked(), picks().map((x) => x.checked)], [false, [false, true, true]]);
+  p.close();
+
+  const o = await open({ history: [msg(1, "claude", "Далі?", { actions: ["Один", "Два"] })] });
+  o.d.querySelectorAll(".pick")[1].click();
+  o.d.querySelector(".dosel").click();
+  check("one ticked step goes as its text", o.chatSends().pop().text, "Два");
+  o.close();
+
+  const s = await open({ history: [msg(1, "claude", "Далі?", { actions: ["Один"] })] });
+  check("a single step is just a button", [s.d.querySelectorAll(".act").length, s.d.querySelectorAll(".pick, .dosel").length], [1, 0]);
+  check("no script errors", s.errors, []);
+  s.close();
 }
 
 async function questionEdges() {
@@ -2174,7 +2215,7 @@ async function tabsOldBridge() {
 (async () => {
   for (const t of [loadAndModes, sending, photos, quotes, actionsAndQuestions, busyStreamStop, errorStates, scrolling, settingsScroll,
                    statusIcon, settings, language, updateBar, updateCard, rerunCard, slashCommands, safety,
-                   composeKeys, markdown, streaming, typingState, photoRemoval, quoteEdges, actionEdges, questionEdges, historyLoads, emptyStates, toasts,
+                   composeKeys, markdown, streaming, typingState, photoRemoval, quoteEdges, actionEdges, pickSteps, questionEdges, historyLoads, emptyStates, toasts,
                    helloAndIdentity, relay, iconPriority, updateButton, reconnects, staleCloseAfterVisible, modes, settingsEdges, slashAria,
                    agentSettings, noAgent, noAgentWelcome, agentTexts, codexSlash,
                    tabSwitching, tabDrafts, tabMarks, tabRename, tabAddClose, tabArrowButtons, tabsOldBridge]) {

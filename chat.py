@@ -76,7 +76,7 @@ TAB_RE = re.compile(r"^[a-z0-9]{1,16}$")
 DOC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 UPLOAD_RE = re.compile(r"^[a-f0-9]{32}\.(png|jpg|gif|webp)$")
 DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|jpg|gif|webp);base64,([A-Za-z0-9+/=\s]+)$")
-BLOCK_RE = re.compile(r"```(actions|questions)[ \t]*\r?\n(.*?)```[ \t]*", re.S)
+BLOCK_RE = re.compile(r"```(actions|choice|questions)[ \t]*\r?\n(.*?)```[ \t]*", re.S)
 SLASH_RE = re.compile(r"^/([A-Za-z0-9][A-Za-z0-9_:.-]*)(?=\s|$)")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_:.-]*$")
 
@@ -110,12 +110,16 @@ The Figma file of this chat is "{name}". figmosha.py already targets it
 (FIGMOSHA_TARGET is set), so do not pass -T unless you mean another file.
 Use figmosha.py to read and change the file. {reply}
 Keep replies short and plain: the panel is narrow.
-When it helps, end a reply with up to 4 next steps the designer can click,
-first one recommended, as a fenced block:
+When it helps, end a reply with up to 4 next steps, first one recommended, as a
+fenced block. The designer can tick several, so each step must work on its own:
 ```actions
-First option
-Second option
+First step
+Second step
 ```
+The steps disappear once the designer answers. So after you do some of them, offer
+the ones left in a new block, if they still make sense.
+When only one option can be true (blue or green), use a ```choice block instead,
+in the same format. Never put both blocks in one reply.
 Open questions you need answered go in a ```questions block, one per line.
 """
 
@@ -216,21 +220,24 @@ def valid_doc(doc):
 # ─── pure helpers ─────────────────────────────────────────────────────────
 
 def parse_reply(text):
-    """Take ```actions / ```questions blocks out of a reply.
+    """Take ```actions / ```choice / ```questions blocks out of a reply.
 
-    Returns (clean_text, actions, questions). One item per line, at most 4 actions.
+    Returns (clean_text, actions, questions, pick). One item per line, at most 4 actions.
+    pick is "one" when the actions are a choice (either-or), else None: next steps, any
+    number of them. With both blocks the choice wins, as the steps depend on it.
     """
-    actions, questions = [], []
+    found = {"actions": [], "choice": [], "questions": []}
 
     def take(m):
         items = [x.strip() for x in m.group(2).splitlines() if x.strip()]
-        (actions if m.group(1) == "actions" else questions).extend(items)
+        found[m.group(1)].extend(items)
         return ""
 
     clean = BLOCK_RE.sub(take, text or "")
+    actions, questions = found["choice"] or found["actions"], found["questions"]
     if not actions and not questions:
-        return text, [], []
-    return clean.strip(), actions[:4], questions[:10]
+        return text, [], [], None
+    return clean.strip(), actions[:4], questions[:10], "one" if found["choice"] else None
 
 
 # What Claude Code reports, in words the designer understands (uk, en). Matched first by the
@@ -1102,8 +1109,8 @@ class Session:
                 return
             for b in (ev.get("message") or {}).get("content") or []:
                 if b.get("type") == "text" and b.get("text", "").strip():
-                    clean, actions, questions = parse_reply(b["text"])
-                    await self.add("claude", clean, actions=actions, questions=questions)
+                    clean, actions, questions, pick = parse_reply(b["text"])
+                    await self.add("claude", clean, actions=actions, questions=questions, pick=pick)
                 elif b.get("type") == "tool_use":
                     line = activity_line(b)
                     self.activity.append({"text": line, "t": int(time.time())})
@@ -1514,9 +1521,9 @@ class Session:
                 return
             kind, iid = item["type"], item.get("id")
             if t == "item.completed" and kind == "agent_message":
-                clean, actions, questions = parse_reply(str(item.get("text") or ""))
+                clean, actions, questions, pick = parse_reply(str(item.get("text") or ""))
                 if clean.strip() or actions or questions:
-                    await self.add("claude", clean, actions=actions, questions=questions, agent="codex")
+                    await self.add("claude", clean, actions=actions, questions=questions, pick=pick, agent="codex")
             elif kind in ("agent_message", "error") or t == "item.updated":
                 return                # a warning, or a part of a message: nothing to show
             elif iid is None or iid not in shown:
@@ -1584,10 +1591,10 @@ class Session:
                 self._end_turn(f"{line}\n{detail[:300]}" if detail else line)
 
     async def _agy_message(self, text, steps):
-        clean, actions, questions = parse_reply(text.strip())
+        clean, actions, questions, pick = parse_reply(text.strip())
         if clean.strip() or actions or questions:
             steps["said"] = True
-            await self.add("claude", clean, actions=actions, questions=questions, agent="antigravity")
+            await self.add("claude", clean, actions=actions, questions=questions, pick=pick, agent="antigravity")
 
     async def close(self):
         was_busy = self.busy

@@ -10,6 +10,22 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.9.0] — 2026-12-22
+
+### Changed
+
+- **Next steps under a reply have checkboxes.** Tick several and press Do
+  selected: the agent does them one by one. A click on the text of a step still
+  runs it at once. Before, the A, B, C buttons looked like a quiz with one answer.
+- The agent offers the steps you did not pick again, if they still make sense.
+  Before, they were gone after the first click.
+- A real either-or question keeps the A, B, C buttons, with the line Pick one
+  option.
+
+### Fixed
+
+- Bold text with code inside showed its `**` marks in the chat.
+
 ## [2.8.1] — 2026-12-22
 
 ### Security
