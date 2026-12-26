@@ -89,7 +89,7 @@ function makeClock() {
 // opts: { mode, pos, size, settings, bounds, zoom, win, noGetPos, noRepos, noViewport,
 //         noOn, getPosThrows, storageOff, setOff, resizeMoves }
 function loadPlugin(opts = {}) {
-  const calls = { ops: [], resize: [], repos: [], set: [], getPos: 0, on: {} };
+  const calls = { posted: [], ops: [], resize: [], repos: [], set: [], getPos: 0, on: {} };
   // The first-launch onboarding is done, so a start follows the stored mode.
   const store = opts.store || {};
   if (!("figmosha-onboarded" in store)) store["figmosha-onboarded"] = 1;
@@ -107,7 +107,7 @@ function loadPlugin(opts = {}) {
   const org = Object.assign({ x: 0, y: 0 }, opts.origin || {});
   const ui = {
     onmessage: null,
-    postMessage() {},
+    postMessage(m) { calls.posted.push(m); },
     resize(w, h) {
       calls.resize.push([w, h]); calls.ops.push("resize");
       // opts.resizeMoves: this fake Figma moves the window on a resize, so a
@@ -562,8 +562,31 @@ async function edgeAnchorTests() {
   }
 }
 
+// Not about the position, but it needs the same fake Figma: the UI is told what is selected.
+async function selectionTests() {
+  const p = await chat({});
+  const posts = () => p.calls.posted.filter((m) => m.type === "selection");
+  const fire = (ev) => { for (const fn of p.calls.on[ev] || []) fn(); };
+  check("start: the UI learns that nothing is selected", posts().pop().total, 0);
+  const n = posts().length;
+  const nodes = Array.from({ length: 30 }, (_, i) => ({ id: "1:" + i, name: "Layer " + i, type: "FRAME", parent: {} }));
+  p.figma.currentPage = { name: "Home", selection: nodes };
+  for (let i = 0; i < 10; i++) fire("selectionchange");
+  await p.clock.advance(500);
+  check("a burst of changes is one message", posts().length, n + 1);
+  const m = posts().pop();
+  check("it carries plain layer data", [m.page, m.total, m.items[0]], ["Home", 30, { id: "1:0", name: "Layer 0", type: "FRAME" }]);
+  checkTrue("a big selection is cut", m.items.length < 30);
+  p.figma.currentPage = { name: "Other", selection: [] };
+  fire("currentpagechange");
+  await p.clock.advance(500);
+  check("a page switch counts too", [posts().pop().page, posts().pop().total], ["Other", 0]);
+  await p.send({ type: "need-identity" });
+  check("a reloaded UI gets it again", posts().length, n + 3);
+}
+
 (async () => {
-  for (const [name, fn] of [["edge anchor", edgeAnchorTests], ["welcome", welcomeTests], ["drag", dragTests], ["restart", restartTests],["mutants", mutantTests], ["track", trackTests], ["bar", barTests], ["restore", restoreTests],
+  for (const [name, fn] of [["selection", selectionTests], ["edge anchor", edgeAnchorTests], ["welcome", welcomeTests], ["drag", dragTests], ["restart", restartTests],["mutants", mutantTests], ["track", trackTests], ["bar", barTests], ["restore", restoreTests],
       ["clamp", clampTests], ["bad values", badValueTests], ["old Figma", oldFigmaTests],
       ["storage", storageTests], ["close", closeTests]]) {
     try { await fn(); } catch (e) { failed++; console.log(` FAIL  ${name} threw: ${e.stack || e.message}`); }

@@ -298,8 +298,15 @@
   .qbar div { flex:1; min-width:0; }
   .qbar b { display:block; color:var(--accent); font-weight:600; }
   .qbar span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .qbar button, .clip { flex:none; width:32px; height:32px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--muted); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
-  .qbar button svg { width:16px; height:16px; } .clip svg { width:18px; height:18px; }
+  .selbar { width:100%; display:flex; align-items:center; gap:8px; padding:0 2px 0 12px; border-radius:var(--r-sm); background:var(--sunken); font-size:12px; line-height:1.4; color:var(--muted); }
+  .selbar[hidden] { display:none; }
+  .selbar > svg, .msel svg { flex:none; width:14px; height:14px; color:var(--accent); }
+  .selbar span, .msel span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .selbar small, .msel small { flex:none; font-size:inherit; }
+  .selbar button { margin-left:auto; }
+  .msel { display:flex; align-items:center; gap:6px; margin:0 0 6px; font-size:12px; line-height:1.4; color:var(--muted); }
+  .qbar button, .selbar button, .clip { flex:none; width:32px; height:32px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--muted); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+  .qbar button svg, .selbar button svg { width:16px; height:16px; } .clip svg { width:18px; height:18px; }
   .clip:hover { color:var(--accent); }
   .att { width:100%; display:flex; gap:8px; overflow-x:auto; padding:2px 0 4px; }
   .att .th { position:relative; flex:none; width:56px; height:56px; border-radius:var(--r-sm); overflow:hidden; border:1px solid var(--line); }
@@ -513,6 +520,7 @@
         <button class="stop" id="cStop" type="button" title="Перервати завдання" aria-label="Перервати завдання"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z"/></svg></button>
       </div>
       <div class="qbar" id="cQbar" hidden><div><b></b><span></span></div><button type="button" id="cQbarX" aria-label="Прибрати цитату" title="Прибрати цитату"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M15 9l-6 6m0-6l6 6"/></svg></button></div>
+      <div class="selbar" id="cSel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2" d="M7 7h10v10H7zM7 3v4H3M17 3v4h4M7 21v-4H3M17 21v-4h4"/></svg><span></span><small></small><button type="button" id="cSelX" aria-label="Не надсилати виділене" title="Не надсилати виділене"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M15 9l-6 6m0-6l6 6"/></svg></button></div>
       <div class="att" id="cAtt" hidden></div>
       <div class="field">
         <button class="clip" id="cClip" type="button" title="Прикріпити фото" aria-label="Прикріпити фото"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M7.9175 17.8068L15.8084 10.2535C16.7558 9.34668 16.7558 7.87637 15.8084 6.96951C14.861 6.06265 13.325 6.06265 12.3776 6.96951L4.54387 14.4681C2.74382 16.1911 2.74382 18.9847 4.54387 20.7077C6.34391 22.4308 9.26237 22.4308 11.0624 20.7077L19.0105 13.0997C21.6632 10.5605 21.6632 6.44362 19.0105 3.90441C16.3578 1.3652 12.0569 1.3652 9.40419 3.90441L3 10.0346"/></svg></button>
@@ -745,7 +753,7 @@ const I18N = {
     stUpdate: "Є нова версія {v}", stOk: "Підключено", stLinkErr: "Помилка зв'язку з мостом",
     stConn: "Підключаюсь до мосту", stSlot: ". Файл {i} з {n}",
     settings: "Налаштування", chatWith: "Чат з Claude", commands: "Команди Claude", stop: "Перервати завдання",
-    unquote: "Прибрати цитату", attach: "Прикріпити фото", placeholder: "Напиши, що зробити в цьому файлі",
+    unquote: "Прибрати цитату", selected: "Виділено: {x}", unselect: "Не надсилати виділене", attach: "Прикріпити фото", placeholder: "Напиши, що зробити в цьому файлі",
     message: "Повідомлення", send: "Надіслати", back: "Назад до чату", scale: "Масштаб інтерфейсу",
     theme: "Тема", themeSystem: "Як у Figma", themeLight: "Світла", themeDark: "Темна", lang: "Мова",
     you: "Ти", system: "Система", photo: "Фото",
@@ -780,7 +788,7 @@ const I18N = {
     stUpdate: "New version {v}", stOk: "Connected", stLinkErr: "No link to the bridge",
     stConn: "Connecting to the bridge", stSlot: ". File {i} of {n}",
     settings: "Settings", chatWith: "Chat with Claude", commands: "Claude commands", stop: "Stop the task",
-    unquote: "Remove the quote", attach: "Attach a photo", placeholder: "Tell Claude what to do in this file",
+    unquote: "Remove the quote", selected: "Selected: {x}", unselect: "Do not send the selection", attach: "Attach a photo", placeholder: "Tell Claude what to do in this file",
     message: "Message", send: "Send", back: "Back to the chat", scale: "Interface scale",
     theme: "Theme", themeSystem: "Like Figma", themeLight: "Light", themeDark: "Dark", lang: "Language",
     you: "You", system: "System", photo: "Photo",
@@ -821,7 +829,7 @@ function t(key, vars) {
 const I18N_DOM = [
   ["#setbtn", "title aria-label", "settings"], ["#chatbtn", "title aria-label", "chatWith"],
   ["#update", "text", "updateBtn"], ["#chat", "aria-label", "chatWith"], ["#cCmds", "aria-label", "commands"],
-  ["#cStop", "title aria-label", "stop"], ["#cQbarX", "title aria-label", "unquote"],
+  ["#cStop", "title aria-label", "stop"], ["#cQbarX", "title aria-label", "unquote"], ["#cSelX", "title aria-label", "unselect"],
   ["#cClip", "title aria-label", "attach"], ["#cInput", "placeholder", "placeholder"], ["#cInput", "aria-label", "message"],
   ["#cSend", "title aria-label", "send"], ["#settings", "aria-label", "settings"], ["#sBack", "title aria-label", "back"],
   ["#settings h2", "text", "settings"], ["#sScaleH", "text", "scale"], ["#sThemeH", "text", "theme"],
@@ -1059,6 +1067,7 @@ window.onmessage = (e) => {
   if (m.type === "settings") { applySettings(m); return; }  // stored scale and theme, on start
   if (m.type === "onboarding") { showOnboard(m.show === true); return; }  // first run of this user
   if (m.type === "welcome") { showWelcome(m.show === true); return; }  // first run in this file
+  if (m.type === "selection") { setSelection(m); return; }  // not for the bridge: it goes with a message
   if (m.type === "notice-skips") { skips = { update: m.update || null, rerun: m.rerun || null }; render(); renderChat(); return; }
   if (m.type === "result" || m.type === "error") {
     if (m.type === "error") flashError();
@@ -1120,6 +1129,7 @@ const withTab = (m) => (tabs ? Object.assign(m, { tab: activeTab }) : m);
 const anyBusy = () => chat.busy || !!(tabs && tabs.some((x) => x.busy));
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12.5l4.5 4.5L19 7"/></svg>';
 const QUOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.5 17L4.5 12L9.5 7M4.5 12L14.5 12C16.1667 12 19.5 13 19.5 17"/></svg>';
+const SEL_SVG = $c("cSel").querySelector("svg").outerHTML;
 const SEND_SVG = $c("cSend").innerHTML;
 const XS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M15 9l-6 6m0-6l6 6"/></svg>';
 const AGENT_NAMES = { codex: "Codex", antigravity: "Antigravity" };   // the rest is Claude
@@ -1619,8 +1629,9 @@ function rowHtml(m, last, ans) {
   const imgs = (m.images || []).map((u) => `<img class="mimg" src="${C.esc(BRIDGE + u)}" alt="">`).join("");
   const acts = m.actions && m === last && m.from === "claude" && !chat.busy
     ? actsHtml(m) : "";
+  const picked = m.selection ? selHtml(m.selection) : "";
   const text = (m.text || "").trim();
-  const bubble = text || m.questions || acts ? `<div class="msg ${m.from}${m.from === "system" && !m.error ? " info" : ""}">${quote}${C.renderText(text)}${m.questions ? qsHtml(m, ans) : ""}${acts}</div>` : quote;
+  const bubble = text || picked || m.questions || acts ? `<div class="msg ${m.from}${m.from === "system" && !m.error ? " info" : ""}">${quote}${picked}${C.renderText(text)}${m.questions ? qsHtml(m, ans) : ""}${acts}</div>` : quote;
   return `<div class="mrow ${m.from}" data-mid="${m.id}">${imgs}${bubble}<div class="mfoot"><small class="meta">${hhmm(m.t)}</small>${m.from === "system" ? "" : `<button type="button" class="qbtn" data-q="${m.id}" aria-label="${t("quote")}" title="${t("quote")}">${QUOTE_SVG}</button>`}</div></div>`;
 }
 
@@ -1708,6 +1719,23 @@ function setQuote(id, focus = true) {
   quoteId = m ? id : null; bar.hidden = !m;
   if (m) { bar.querySelector("b").textContent = whoName(m); bar.querySelector("span").textContent = quoteText(m); if (focus) cInput.focus(); }
 }
+// The selected layers go with the next message. The x drops them until the selection changes.
+let sel = null;
+function setSelection(m) {
+  const items = Array.isArray(m.items) ? m.items : [];
+  sel = items.length ? { page: m.page || "", total: Math.max(m.total || 0, items.length), items } : null;
+  renderSel();
+}
+const selNames = (s) => s.items.map((x) => x.name).join(", ") + (s.total > s.items.length ? ` +${s.total - s.items.length}` : "");
+const selMore = (s) => (s.total > 1 ? "+" + (s.total - 1) : "");
+function renderSel() {
+  const bar = $c("cSel"); bar.hidden = !sel;
+  if (!sel) return;
+  bar.title = t("selected", { x: selNames(sel) });
+  bar.querySelector("span").textContent = t("selected", { x: sel.items[0].name });
+  bar.querySelector("small").textContent = selMore(sel);
+}
+const selHtml = (s) => `<div class="msel" title="${C.esc(selNames(s))}">${SEL_SVG}<span>${C.esc(s.items[0].name)}</span><small>${selMore(s)}</small></div>`;
 function renderAtt() {
   const box = $c("cAtt"); box.hidden = !attached.length;
   box.innerHTML = attached.map((u, i) => `<div class="th"><img src="${u}" alt=""><button type="button" data-rm="${i}" aria-label="${t("unphoto")}" title="${t("unphoto")}">${XS}</button></div>`).join("");
@@ -1756,6 +1784,7 @@ cInput.addEventListener("paste", (e) => {
   if (fs.length) { e.preventDefault(); addFiles(fs); }
 });
 $c("cQbarX").onclick = () => setQuote(null);
+$c("cSelX").onclick = () => { sel = null; renderSel(); cInput.focus(); };
 $c("cClip").onclick = () => $c("cFile").click();
 $c("cFile").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
 $c("cAtt").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { attached.splice(+b.dataset.rm, 1); renderAtt(); } });
@@ -1771,6 +1800,7 @@ cCompose.addEventListener("submit", (e) => {
   const body = { text };
   if (images.length) body.images = images;
   if (q) body.quote = q;
+  if (sel) body.selection = sel;
   if (!chatSend(body)) return;
   lastSent[activeTab || ""] = body;
   cInput.value = ""; grow(cInput); renderCmds(); attached = []; renderAtt(); setQuote(null);
@@ -1867,6 +1897,7 @@ function setLang(lang) {
   renderChat();
   renderCmds();
   renderAtt();
+  renderSel();
   if (quoteId) $c("cQbar").querySelector("b").textContent = whoName(chat.messages.find((x) => x.id === quoteId));
   if (changed) chatLoad();
 }

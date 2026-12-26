@@ -101,7 +101,7 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.10.0"
+VERSION = "2.11.0"
 REPO = "denysosadchyi/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
 UPDATE_MIN_GAP = 10 * 60     # seconds: a plugin start checks again only after this long
@@ -1220,7 +1220,7 @@ async def root_handler(request: web.Request) -> web.Response:
             "WS /plugin": "Figma plugin connects here (one per open file)",
             "GET /chat?doc=&tab=": ("a chat tab of a file (no tab: the first): {tabs, messages, busy, activity, session, commands, "
                                "providers, settings, models}"),
-            "POST /chat/send": ("{doc, tab?, text, images?, quote?, answer?, lang?} -> {ok, id}, "
+            "POST /chat/send": ("{doc, tab?, text, images?, quote?, selection?, answer?, lang?} -> {ok, id}, "
                                 "or 409 if no plugin is open on doc"),
             "POST /chat/stop": "{doc, tab?} -> interrupt the agent in that chat",
             "GET /chat/settings": "{ok, providers, settings: {provider, model, effort}, models}",

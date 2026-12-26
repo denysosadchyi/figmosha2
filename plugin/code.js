@@ -7,7 +7,7 @@ figma.showUI(__html__, { width: 220, height: 28, title: "Figmosha", themeColors:
 // disk and asks for a re-Run when they differ, because a running plugin keeps
 // the code it started with. Bump it on every change to plugin/ —
 // python3 tools/bump_plugin.py does it (or the tools/pre-commit hook).
-const PLUGIN_VERSION = "2026-12-22.3";
+const PLUGIN_VERSION = "2026-12-26.1";
 
 // Tell the UI which file we're in, so it can register this connection with the
 // bridge by name (figma.root.name). The bridge routes --target by that name.
@@ -303,6 +303,32 @@ async function skipNotice(kind, version) {
   try { await figma.clientStorage.setAsync(SKIP_KEY, s); } catch (e) { /* storage off */ }
 }
 postSkips();
+
+// What is selected right now, for the chip above the message field. The UI sends it
+// along with the message, so the agent knows what "this" means even if the designer
+// clicks elsewhere later. At most SEL_MAX layers are named, `total` counts them all.
+const SEL_MAX = 20, SEL_NAME = 80;
+let selTimer = null;
+function postSelection() {
+  selTimer = null;
+  let page = "", total = 0, items = [];
+  try {
+    const nodes = figma.currentPage.selection;
+    page = figma.currentPage.name;
+    total = nodes.length;
+    items = nodes.slice(0, SEL_MAX).map((n) => ({ id: n.id, name: String(n.name).slice(0, SEL_NAME), type: n.type }));
+  } catch (e) { page = ""; total = 0; items = []; }
+  figma.ui.postMessage({ type: "selection", page, total, items });
+}
+// Dragging a selection box fires many events: one message for a burst is enough.
+function selectionSoon() { if (selTimer === null) selTimer = setTimeout(postSelection, 60); }
+try {
+  if (typeof figma.on === "function") {
+    figma.on("selectionchange", selectionSoon);
+    figma.on("currentpagechange", selectionSoon);
+  }
+} catch (e) { /* old Figma */ }
+postSelection();
 
 function safeStringify(value) {
   if (value === undefined) return null;
@@ -727,7 +753,7 @@ const HELPERS = {
 const ABORTED = new Set();
 
 figma.ui.onmessage = async (msg) => {
-  if (msg.type === "need-identity") { postIdentity(); await postSkips(); return; }
+  if (msg.type === "need-identity") { postIdentity(); postSelection(); await postSkips(); return; }
   if (msg.type === "notice-skip") { await skipNotice(msg.kind, msg.version); return; }
   if (msg.type === "rerun") {
     // A plugin cannot restart itself. Close it and say how to run it again.

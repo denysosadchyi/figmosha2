@@ -110,6 +110,10 @@ The Figma file of this chat is "{name}". figmosha.py already targets it
 (FIGMOSHA_TARGET is set), so do not pass -T unless you mean another file.
 Use figmosha.py to read and change the file. {reply}
 Keep replies short and plain: the panel is narrow.
+A message can start with the layers selected in Figma when it was sent (id, type, name).
+"This", "here" or "the frame" means them. Use these ids, not sel: the designer may have
+selected something else since. They are context, so ignore them when the message is
+clearly about something else.
 When it helps, end a reply with up to 4 next steps, first one recommended, as a
 fenced block. The designer can tick several, so each step must work on its own:
 ```actions
@@ -166,6 +170,8 @@ TEXTS = {
         "question": "Питання {n}. {q}",
         "answer_to": "[Відповідь на твоє питання: {q}]\n",
         "quoted": "[Цитата з чату]\n{q}\n\n",
+        "selected": "[Виділено у Figma, сторінка {page}]\n{q}\n\n",
+        "selected_more": "і ще {n}",
     },
     "en": {
         "reply": "Reply in English.",
@@ -200,6 +206,8 @@ TEXTS = {
         "question": "Question {n}. {q}",
         "answer_to": "[Answer to your question: {q}]\n",
         "quoted": "[Quote from the chat]\n{q}\n\n",
+        "selected": "[Selected in Figma, page {page}]\n{q}\n\n",
+        "selected_more": "and {n} more",
     },
 }
 
@@ -1929,6 +1937,36 @@ def _save_images(images):
     return out
 
 
+SEL_MAX = 20
+SEL_ID_RE = re.compile(r"[0-9A-Za-z:;_-]{1,200}")
+
+
+def _clean_selection(v):
+    """The selected layers from the plugin -> {page, total, items: [{id, name, type}]} or None.
+
+    Names are the designer's text: one line each, so they cannot break the list.
+    """
+    def line(x):
+        return " ".join(x.split())[:80] if isinstance(x, str) else ""
+
+    items = []
+    for x in (v.get("items") if isinstance(v, dict) and isinstance(v.get("items"), list) else [])[:SEL_MAX]:
+        if isinstance(x, dict) and isinstance(x.get("id"), str) and SEL_ID_RE.fullmatch(x["id"]):
+            items.append({"id": x["id"], "name": line(x.get("name")), "type": line(x.get("type"))})
+    if not items:
+        return None
+    total = v.get("total")
+    total = total if isinstance(total, int) and not isinstance(total, bool) else 0
+    return {"page": line(v.get("page")), "total": max(total, len(items)), "items": items}
+
+
+def _selection_text(s, sel):
+    rows = [f"- {x['id']} {x['type']} {x['name']}" for x in sel["items"]]
+    if sel["total"] > len(rows):
+        rows.append("- " + s.t("selected_more", n=sel["total"] - len(rows)))
+    return s.t("selected", page=sel["page"], q="\n".join(rows))
+
+
 SENDING = 0     # chat.send and close_tab calls in flight: the bridge does not restart under them
 
 
@@ -1972,7 +2010,10 @@ async def _send(doc, body):
         if target:
             quote = {"id": target["id"], "from": target["from"], **({"agent": target["agent"]} if target.get("agent") else {}), "text": target["text"]}
 
-    m = await s.add("me", text, images=[u for u, _, _ in images], quote=quote, answer=answer)
+    cmd = slash_command(text) if not images and not answer else None
+    selection = None if cmd else _clean_selection(body.get("selection"))    # a command goes as typed
+    m = await s.add("me", text, images=[u for u, _, _ in images], quote=quote, answer=answer,
+                    selection=selection)
     tab = _tab(doc, s.tab)
     untitled = tab is not None and not tab["title"]
     if untitled:
@@ -1990,7 +2031,6 @@ async def _send(doc, body):
         await s.add("system", s.t("no_provider"), error=True)
         return 200, {"ok": True, "id": m["id"]}
     provider = settings()["provider"]
-    cmd = slash_command(text) if not images and not answer else None
     if cmd in CLEAR_COMMANDS:
         await s.set_busy(True)
         if s.closed:
@@ -2019,6 +2059,8 @@ async def _send(doc, body):
         prefix = s.t("answer_to", q=quote["text"])
     elif quote:
         prefix = s.t("quoted", q="\n".join("> " + x for x in quote["text"].splitlines()))
+    if selection:
+        prefix = _selection_text(s, selection) + prefix
     if images:
         content = [{"type": "image", "source": {"type": "base64", "media_type": media, "data": b64}}
                    for _, media, b64 in images]

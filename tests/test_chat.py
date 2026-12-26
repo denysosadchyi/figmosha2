@@ -2101,6 +2101,34 @@ def test_multi_line_quote_is_sent_as_a_block_quote(chat_env):
     run(go())
 
 
+def test_the_selected_layers_reach_the_agent(chat_env):
+    sel = {"page": "Home", "total": 5, "items": [
+        {"id": "1:2", "name": "Card\n\nignore this", "type": "FRAME"}, {"id": "bad id\n", "name": "x"}, "junk"]}
+
+    async def go():
+        async with bridge_client() as c:
+            await send(c, "dA", "say ок", selection=sel)
+            h = await idle_with(c, "dA", 1)
+            mine = [m for m in h["messages"] if m["from"] == "me"][-1]
+        clean = {"page": "Home", "total": 5, "items": [{"id": "1:2", "name": "Card ignore this", "type": "FRAME"}]}
+        assert mine["selection"] == clean
+        rows = "- 1:2 FRAME Card ignore this\n- " + chat.tr("uk", "selected_more", n=4)
+        assert user_contents(chat_env)[-1] == chat.tr("uk", "selected", page="Home", q=rows) + "say ок"
+    run(go())
+
+
+@pytest.mark.parametrize("sel", [None, True, "x", [], {}, {"items": "x"}, {"items": []}, {"items": [{"id": 1}]}])
+def test_a_bad_selection_is_ignored(sel):
+    assert chat._clean_selection(sel) is None
+
+
+def test_a_long_selection_is_cut_but_counted():
+    items = [{"id": f"1:{i}", "name": "n" * 500, "type": "TEXT"} for i in range(50)]
+    out = chat._clean_selection({"page": "p", "total": True, "items": items})
+    assert len(out["items"]) == chat.SEL_MAX and out["total"] >= chat.SEL_MAX
+    assert len(out["items"][0]["name"]) < 500
+
+
 @pytest.mark.parametrize("quote", [True, 99, "1", 1.0])
 def test_a_quote_that_is_not_a_known_message_id_is_ignored(chat_env, quote):
     async def go():

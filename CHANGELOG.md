@@ -10,6 +10,14 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.11.0] — 2026-12-26
+
+### Added
+
+- **The chat shows what you selected in Figma.** The selected layer sits above the
+  message field and goes with the message, so the agent knows what "this" means, even
+  if you click elsewhere later. The × leaves it out.
+
 ## [2.10.0] — 2026-12-22
 
 ### Added

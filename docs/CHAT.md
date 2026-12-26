@@ -195,7 +195,7 @@ the WebSocket stay the same.
 | `GET /chat/settings` | | `{ok, providers, settings, models}` |
 | `POST /chat/settings` | `{provider?, model?, effort?}` | the same shape; 400 with `error` on a bad value. Every tab gets a `settings` event |
 | `POST /chat/recheck` | | look for the agents again; the same shape; every tab gets a `settings` event; 409 if no plugin is open |
-| `POST /chat/send` | `{doc, tab?, text, images?, quote?, answer?, lang?}` | `{ok, id}`; 400 if no text and no image; 409 if no plugin is open on `doc` |
+| `POST /chat/send` | `{doc, tab?, text, images?, quote?, selection?, answer?, lang?}` | `{ok, id}`; 400 if no text and no image; 409 if no plugin is open on `doc` |
 | `POST /chat/stop` | `{doc, tab?}` | `{ok}`; harmless when idle |
 | `GET /chat/uploads/<file>` | | the saved image; no path escape |
 
@@ -207,7 +207,7 @@ No `tab` means the first tab; an unknown one is a 404 and starts nothing.
 
 `/status` gets `chat: {busy}` on each file that has a session; busy means any of its tabs works.
 
-Message: `{id, from: me|claude|system, text, t, images?, quote?, answer?, actions?, pick?, questions?, error?}`.
+Message: `{id, from: me|claude|system, text, t, images?, quote?, selection?, answer?, actions?, pick?, questions?, error?}`.
 Ids grow per tab and keep growing after a restart.
 
 - `actions`: buttons under the last reply. Next steps have checkboxes: Do selected
@@ -220,6 +220,12 @@ Ids grow per tab and keep growing after a restart.
   Anything else is dropped.
 - `quote`: id of an earlier message. Stored as `{id, from, text}`; the quoted
   text goes to Claude too.
+- `selection`: what was selected in Figma when the message was sent,
+  `{page, total, items: [{id, name, type}]}`, at most 20 items. code.js posts it to the UI
+  on every selection or page change (`{type: "selection", ...}`), the UI shows the chip
+  `#cSel` above the field and adds it to typed messages (not to action buttons or
+  answers in place). The x drops it until the selection changes. The agent gets the
+  list before the quote and the text. A slash command goes without it.
 - `answer`: `{msg, i}` = answer to question i of message msg. Stored with the
   quote `Питання {i+1}. <question>`; Claude gets the question with the answer.
   Ignored if that question does not exist.

@@ -315,6 +315,37 @@ async function quotes() {
   p.close();
 }
 
+// The layers selected in Figma show above the field and go with the message.
+async function selection() {
+  const p = await open();
+  const item = (id, name) => ({ id, name, type: "FRAME" });
+  const two = { page: "Home", total: 2, items: [item("1:2", "Card <b>"), item("1:3", "Hero")] };
+  const pick = (s) => p.pm(Object.assign({ type: "selection" }, s));
+  const none = { page: "Home", total: 0, items: [] };
+  check("nothing selected: no bar", p.$("#cSel").hidden, true);
+  pick(two);
+  check("the bar names the first layer and counts the rest",
+    [p.$("#cSel").hidden, p.$("#cSel span").textContent.includes("Card <b>"), p.$("#cSel small").textContent], [false, true, "+1"]);
+  p.type("Зроби це синім"); p.enter();
+  check("the selection goes with the message", p.chatSends().pop(), { type: "chat-send", text: "Зроби це синім", selection: two });
+  check("it stays while it is selected", p.$("#cSel").hidden, false);
+  p.$("#cSelX").click();
+  check("x hides the bar", p.$("#cSel").hidden, true);
+  p.type("без нього"); p.enter();
+  check("and the message goes without it", "selection" in p.chatSends().pop(), false);
+  pick({ page: "Home", total: 1, items: [item("1:3", "Hero")] });
+  check("a new selection shows again", [p.$("#cSel").hidden, p.$("#cSel small").textContent], [false, ""]);
+  pick(none);
+  check("deselecting hides it", p.$("#cSel").hidden, true);
+  check("the bridge never gets the selection event itself", p.sentOf("selection").length, 0);
+
+  p.push({ kind: "message", message: msg(1, "me", "ось", { selection: two }) });
+  await wait();
+  check("my message shows what was selected, as text", p.rows()[0].querySelector(".msel span").textContent, "Card <b>");
+  check("no script errors", p.errors, []);
+  p.close();
+}
+
 async function actionsAndQuestions() {
   const p = await open({ history: [
     msg(1, "claude", "Старе", { actions: ["Ні"] }),
@@ -2213,7 +2244,7 @@ async function tabsOldBridge() {
 }
 
 (async () => {
-  for (const t of [loadAndModes, sending, photos, quotes, actionsAndQuestions, busyStreamStop, errorStates, scrolling, settingsScroll,
+  for (const t of [loadAndModes, sending, photos, quotes, selection, actionsAndQuestions, busyStreamStop, errorStates, scrolling, settingsScroll,
                    statusIcon, settings, language, updateBar, updateCard, rerunCard, slashCommands, safety,
                    composeKeys, markdown, streaming, typingState, photoRemoval, quoteEdges, actionEdges, pickSteps, questionEdges, historyLoads, emptyStates, toasts,
                    helloAndIdentity, relay, iconPriority, updateButton, reconnects, staleCloseAfterVisible, modes, settingsEdges, slashAria,
