@@ -409,7 +409,10 @@ Then it waits until no exec, queue holder or chat runs, and restarts itself on t
 A failed install is tried again at the next check. When plugin files changed, the chat asks for one
 re-run of the plugin. A clone with edits in tracked files, or on another branch, is never touched and
 keeps the offer above. `FIGMOSHA_NO_AUTO_UPDATE=1` turns the install off and keeps the offer. In chat mode the same offer (or the re-run
-request) is a banner above the compose box with Що нового (or Перезапустити) and ×; a skip lasts for that version only.
+request) is a banner above the compose box with Як оновити (or Перезапустити) and ×; a skip lasts for that version only.
+After the update the chat shows "Оновлено до X" once per user (`figma.clientStorage` key `figmosha-news-seen`).
+All three banners carry the one-line news of the release from `NEWS.json`: the bridge reads its own file, and
+for a release it did not install, the file at that tag on GitHub. No line there means the plain old text.
 To see it without a real release, start the bridge with `FIGMOSHA_FAKE_LATEST=9.9.9` (shown ~5 s later).
 
 ## Testing
@@ -437,7 +440,9 @@ unreleased change is invisible to them. Releasing is part of finishing the work,
 2. **`bridge.py`**: set `VERSION = "x.y.z"`.
 3. **`CHANGELOG.md`**: rename `## [Unreleased]` to `## [x.y.z] — YYYY-MM-DD` and put a fresh empty
    `## [Unreleased]` above it. (Log changes under `Unreleased` as you make them.)
-4. **Test**: `pytest -q` — it also checks that `VERSION` has its CHANGELOG section.
+   **`NEWS.json`**: add `"x.y.z": {"uk": "...", "en": "..."}`, one short line for a designer about what
+   they can do now. No dashes, no quotes, no file names. The update banners in the chat show it.
+4. **Test**: `pytest -q` — it also checks that `VERSION` has its CHANGELOG section and its news line.
 5. **Commit, tag, push both**:
    ```bash
    git commit -am "Release x.y.z"

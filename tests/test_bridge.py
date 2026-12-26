@@ -258,9 +258,14 @@ def test_outdated_plugin_is_told_to_rerun():
                 {"type": "hello", "name": "New", "plugin": current}))
             await asyncio.sleep(0.1)
 
-            assert any(m["type"] == "outdated" and m["expected"] == current
-                       for m in old.received)
+            told = [m for m in old.received if m["type"] == "outdated"]
+            assert told and told[0]["expected"] == current
+            assert told[0]["version"] == bridge.VERSION and told[0]["news"] == bridge.own_news()
+            assert not any(m["type"] == "release" for m in old.received)
             assert not any(m["type"] == "outdated" for m in new.received)
+            rel = [m for m in new.received if m["type"] == "release"]
+            assert rel and rel[0]["version"] == bridge.VERSION
+            assert rel[0]["news"] == bridge.own_news() and bridge.VERSION in rel[0]["url"]
 
             files = {f["name"]: f for f in (await (await c.get("/status")).json())["files"]}
             assert files["Old"]["outdated"] is True
@@ -585,6 +590,9 @@ class _FakeGitHub:
     def get(self, *a, **kw):
         return self
 
+    async def text(self):
+        return self.body
+
     async def json(self):
         if isinstance(self.body, Exception):
             raise self.body
@@ -608,6 +616,35 @@ def test_update_check_reads_release_tags(monkeypatch):
     monkeypatch.setattr(bridge.aiohttp, "ClientSession", _FakeGitHub(
         body=[{"name": "v2.3.0"}, {"name": "v2.10.1"}, {"name": "nightly"}]))
     assert run(bridge.check_for_update()) == "2.10.1"
+
+
+def test_this_version_has_its_news_line():
+    """The banners show it. Same rules as the other interface texts."""
+    news = json.loads(bridge.NEWS_FILE.read_text(encoding="utf-8"))[bridge.VERSION]
+    for lang in ("uk", "en"):
+        assert 0 < len(news[lang]) <= bridge.NEWS_MAX
+        assert not set(news[lang]) & set("\u2014\u2013\"\u00ab\u00bb\u201c\u201d\u201e'")
+
+
+@pytest.mark.parametrize("raw", ["", "[]", "{}", '{"9.0.0": 5}', '{"9.0.0": {"uk": 7, "en": " "}}'])
+def test_broken_news_is_no_news(raw):
+    assert bridge.news_line(raw, "9.0.0") is None
+
+
+_fetch_news = bridge.fetch_news     # conftest replaces it in every test
+
+
+def test_offer_carries_the_news_of_the_new_release(monkeypatch):
+    """Read once; a later check that cannot read it keeps the line."""
+    news = {"uk": "Новина", "en": "News"}
+    texts = iter([_FakeGitHub(body=json.dumps({"9.0.0": news})), _FakeGitHub(status=404)])
+
+    async def go():
+        for _ in range(2):
+            monkeypatch.setattr(bridge.aiohttp, "ClientSession", next(texts))
+            await bridge.set_update("9.0.0", await _fetch_news("9.0.0"))
+            assert bridge.UPDATE["news"] == news
+    run(go())
 
 
 def test_update_loop_keeps_offer_when_a_check_fails(monkeypatch):

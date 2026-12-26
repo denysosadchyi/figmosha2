@@ -101,7 +101,7 @@ def bridge_outdated() -> bool:
 # Releasing (see AGENTS.md → Releasing): bump VERSION here, move CHANGELOG's
 # "Unreleased" under the new version, tag vX.Y.Z and push the tag.
 
-VERSION = "2.11.0"
+VERSION = "2.12.0"
 REPO = "denysosadchyi/figmosha2"
 UPDATE_EVERY = 6 * 60 * 60   # seconds between checks
 UPDATE_MIN_GAP = 10 * 60     # seconds: a plugin start checks again only after this long
@@ -128,6 +128,43 @@ def release_url(version):
     return f"https://github.com/{REPO}/releases/tag/v{version}"
 
 
+# One line per release for the banners in the chat, in the designer's words and
+# in each interface language: {"2.11.0": {"uk": "...", "en": "..."}}.
+NEWS_FILE = HERE / "NEWS.json"
+NEWS_MAX = 160               # characters: the banner is small
+
+
+def news_line(raw, version):
+    """{"uk", "en"} for `version` from the text of NEWS.json, or None."""
+    try:
+        entry = json.loads(raw)[version]
+        line = {k: v.strip()[:NEWS_MAX] for k, v in entry.items()
+                if k in ("uk", "en") and isinstance(v, str) and v.strip()}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return line or None
+
+
+def own_news():
+    """The news line of the version that runs now."""
+    try:
+        return news_line(NEWS_FILE.read_text(encoding="utf-8"), VERSION)
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+async def fetch_news(version):
+    """The news line of a release that is not installed here, or None."""
+    url = f"https://raw.githubusercontent.com/{REPO}/v{version}/NEWS.json"
+    try:
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url, headers={"User-Agent": "figmosha-bridge"}) as r:
+                return news_line(await r.text(), version) if r.status == 200 else None
+    except Exception:
+        return None
+
+
 async def check_for_update():
     """The newest released version on GitHub, or None if it can't be told."""
     url = f"https://api.github.com/repos/{REPO}/tags?per_page=100"
@@ -143,12 +180,16 @@ async def check_for_update():
         return None
 
 
-async def set_update(latest):
+async def set_update(latest, news=None):
     """Record the newest release and tell every plugin when it changes."""
     global UPDATE
     newer = latest and parse_version(latest) and parse_version(latest) > parse_version(VERSION)
     new = ({"latest": latest, "current": VERSION, "url": release_url(latest)}
            if newer else None)
+    if new and not news and UPDATE and UPDATE["latest"] == latest:
+        news = UPDATE.get("news")   # this check could not read it, an earlier one did
+    if new and news:
+        new["news"] = news
     if new == UPDATE:
         return
     UPDATE = new
@@ -356,7 +397,12 @@ async def _update_loop(app):
                 if await _auto_update(latest):
                     return
             else:
-                await set_update(latest)
+                news = None
+                if fake:
+                    news = own_news()   # sample text: the fake release has none
+                elif _is_newer(latest):
+                    news = await fetch_news(latest)
+                await set_update(latest, news)
         try:
             await asyncio.wait_for(wake.wait(), UPDATE_EVERY)
         except asyncio.TimeoutError:
@@ -648,7 +694,17 @@ async def plugin_ws_handler(request: web.Request):
                             "type": "outdated",
                             "running": m.get("plugin"),
                             "expected": expected_plugin_version(),
+                            "version": VERSION,
+                            "news": own_news(),
                         }))
+                    except Exception:
+                        pass
+                else:
+                    # The plugin shows "updated to X" once, when X is new to this user.
+                    try:
+                        await ws.send_str(json.dumps({
+                            "type": "release", "version": VERSION,
+                            "url": release_url(VERSION), "news": own_news()}))
                     except Exception:
                         pass
                 await _send_update(ws)

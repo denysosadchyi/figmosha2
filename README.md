@@ -181,6 +181,17 @@ When the plugin changed too, the chat asks you to restart the plugin one time.
 Click **Restart** on the banner in the chat, or run the plugin again
 (**⌘⌥P** or **Ctrl+Alt+P**). There is nothing else to do.
 
+The banner also says what is new. After the restart it says so one more time,
+with a link to the full list.
+
+If the banner says **How to update**, your copy of Figmosha has your own changes,
+so it does not update by itself. Ask your agent to do it, or do it by hand:
+
+1. Open a terminal in the Figmosha folder and type `git pull`.
+2. Start the program again: `bash start-bridge.sh` on macOS or Linux,
+   `.\start-bridge.ps1 -Restart` on Windows.
+3. Run the plugin again (**⌘⌥P** or **Ctrl+Alt+P**).
+
 If the plugin menu still shows an old name, import `plugin/manifest.json`
 again, as in [Install](#install) step 3.
 

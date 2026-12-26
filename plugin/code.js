@@ -7,7 +7,7 @@ figma.showUI(__html__, { width: 220, height: 28, title: "Figmosha", themeColors:
 // disk and asks for a re-Run when they differ, because a running plugin keeps
 // the code it started with. Bump it on every change to plugin/ —
 // python3 tools/bump_plugin.py does it (or the tools/pre-commit hook).
-const PLUGIN_VERSION = "2026-12-26.1";
+const PLUGIN_VERSION = "2026-12-26.2";
 
 // Tell the UI which file we're in, so it can register this connection with the
 // bridge by name (figma.root.name). The bridge routes --target by that name.
@@ -303,6 +303,29 @@ async function skipNotice(kind, version) {
   try { await figma.clientStorage.setAsync(SKIP_KEY, s); } catch (e) { /* storage off */ }
 }
 postSkips();
+
+// The last release whose "updated" banner this user saw. "new" marks a first run:
+// there is nothing to compare with, so that release is only remembered. Nothing
+// stored but onboarded already: an older plugin ran here, so the banner is news.
+const SEEN_KEY = "figmosha-news-seen";
+async function readSeen() {
+  try {
+    const v = await figma.clientStorage.getAsync(SEEN_KEY);
+    if (typeof v === "string") return v;
+    if (await figma.clientStorage.getAsync(ONBOARD_KEY)) return null;
+    await figma.clientStorage.setAsync(SEEN_KEY, "new");
+  } catch (e) { /* storage off: it could not be shown just once */ }
+  return "new";
+}
+// Read once at start, before the onboarding can finish.
+let seenNews = readSeen();
+async function postSeen() { figma.ui.postMessage({ type: "news-seen", version: await seenNews }); }
+async function saveSeen(version) {
+  if (typeof version !== "string") return;
+  seenNews = Promise.resolve(version);
+  try { await figma.clientStorage.setAsync(SEEN_KEY, version); } catch (e) { /* storage off */ }
+}
+postSeen();
 
 // What is selected right now, for the chip above the message field. The UI sends it
 // along with the message, so the agent knows what "this" means even if the designer
@@ -753,8 +776,9 @@ const HELPERS = {
 const ABORTED = new Set();
 
 figma.ui.onmessage = async (msg) => {
-  if (msg.type === "need-identity") { postIdentity(); postSelection(); await postSkips(); return; }
+  if (msg.type === "need-identity") { postIdentity(); postSelection(); await postSkips(); await postSeen(); return; }
   if (msg.type === "notice-skip") { await skipNotice(msg.kind, msg.version); return; }
+  if (msg.type === "news-seen") { await saveSeen(msg.version); return; }
   if (msg.type === "rerun") {
     // A plugin cannot restart itself. Close it and say how to run it again.
     figma.closePlugin(RERUN_HINT[uiLang]);

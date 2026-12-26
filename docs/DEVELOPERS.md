@@ -351,6 +351,8 @@ files), so the plugin bar can offer an update. Set
 `FIGMOSHA_NO_UPDATE_CHECK=1` to turn that off. `FIGMOSHA_FAKE_LATEST=9.9.9`
 pretends that version is out, without asking GitHub, to try the update UI.
 It never installs anything.
+When it offers a release and does not install it, it also reads `NEWS.json` at that
+tag from raw.githubusercontent.com, for the one-line news on the banner.
 
 In a clean `git clone` on master, the bridge installs a new release itself.
 It runs `git fetch origin tag vX.Y.Z` and `git merge --ff-only vX.Y.Z`. It runs
@@ -593,6 +595,7 @@ AGENTS.md              Conventions for coding agents (Codex, Claude Code…) dri
 CLAUDE.md              One line, `@AGENTS.md`, so Claude Code loads the same file
 CLAUDE.local.md        Your machine's paths and hosts — gitignored, never committed
 CHANGELOG.md           What changed, newest first
+NEWS.json              One line per release for the update banners in the chat (uk, en)
 README.md              The guide for designers
 ```
 

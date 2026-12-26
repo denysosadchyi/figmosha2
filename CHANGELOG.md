@@ -10,6 +10,14 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.12.0] — 2026-12-26
+
+### Changed
+
+- **The update banners in the chat say what is new.** Before a restart the banner names
+  the new version and its main change. After it, Updated to X shows once, with a link to
+  the release notes. If Figmosha can not update by itself, the button opens the steps.
+
 ## [2.11.0] — 2026-12-26
 
 ### Added

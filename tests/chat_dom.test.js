@@ -841,9 +841,10 @@ async function updateCard() {
   truthy("user text has no dashes or quotes", c && !/[—–"«»“”„']/.test(c.textContent));
 
   c.querySelector("[data-n=go]").click();
-  check("Update in the card does what the bar button does", p.posted.filter((m) => m && m.type === "open-url").pop(),
-        { type: "open-url", url: "https://github.com/denysosadchyi/figmosha2/releases/tag/v2.4.0" });
-  truthy("the card stays after Update", p.card());
+  truthy("the card button opens the update steps", /README\.md#how-to-update$/.test(p.of("open-url").pop().url));
+  truthy("the card stays after that", p.card());
+  p.bridge(Object.assign(UPD("2.4.0"), { news: { uk: "Новина", en: "News" } })); await wait();
+  truthy("the card tells what is new", p.card().textContent.includes("Новина"));
 
   p.card().querySelector("[data-n=skip]").click();
   await wait();
@@ -921,6 +922,54 @@ async function rerunCard() {
   await wait();
   truthy("a newer build shows it again", q.card());
   check("no script errors", q.errors, []);
+  q.close();
+}
+
+// "Updated to X": once per release, after the new version runs.
+async function updatedCard() {
+  const REL = (version) => ({ type: "release", version, url: "https://github.com/denysosadchyi/figmosha2/releases/tag/v" + version, news: { uk: "Новина", en: "News <b>" } });
+  const start = async (seen, version = "2.5.0", opt) => {
+    const p = await open(opt);
+    p.bridge(REL(version)); await wait();
+    check("nothing before code.js tells what was seen", p.card(), null);
+    p.pm({ type: "news-seen", version: seen }); await wait();
+    return p;
+  };
+  const p = await start("2.4.0");
+  truthy("a newer release: the card names it and its news",
+         p.card() && p.card().dataset.kind === "updated" && /2\.5\.0/.test(p.card().textContent) && p.card().textContent.includes("Новина"));
+  check("it counts as seen at once", p.of("news-seen"), [{ type: "news-seen", version: "2.5.0" }]);
+  p.pm({ type: "settings", scale: 1, theme: "light", lang: "en" }); await wait();
+  truthy("the news follows the language, as text", p.card().textContent.includes("News <b>"));
+  p.pm({ type: "news-seen", version: "2.5.0" }); p.bridge(REL("2.5.0")); await wait();
+  truthy("a reconnect does not take it away", p.card());
+  p.bridge({ type: "outdated", expected: "b2", version: "2.6.0", news: { uk: "Ще", en: "More" } }); await wait();
+  truthy("a re-run goes first and names the release", p.card().dataset.kind === "rerun" && /2\.6\.0/.test(p.card().textContent) && p.card().textContent.includes("More"));
+  p.card().querySelector("[data-n=skip]").click(); await wait();
+  p.card().querySelector("[data-n=go]").click(); await wait();
+  check("Read more opens the release page", p.of("open-url").pop().url, REL("2.5.0").url);
+  check("and closes the card", p.card(), null);
+  p.bridge(REL("2.5.0")); await wait();
+  check("not shown again", p.card(), null);
+  p.bridge({ type: "outdated", expected: "b3", version: "2.5.0" }); await wait();
+  truthy("a re-run without a new release does not name one", p.card() && !/2\.5\.0/.test(p.card().textContent));
+  check("no script errors", p.errors, []);
+  p.close();
+
+  let q = await start(null);
+  truthy("an older plugin ran here before: shown", q.card());
+  q.close();
+  q = await start("new");
+  check("a first run: nothing was updated", q.card(), null);
+  check("but the release is remembered", q.of("news-seen"), [{ type: "news-seen", version: "2.5.0" }]);
+  q.close();
+  q = await start("2.10.0", "2.9.0");
+  check("an older release is no news (numbers, not text)", q.card(), null);
+  q.close();
+  q = await start("2.4.0", "2.5.0", { mode: "bar" });
+  check("bar mode: not seen yet", q.of("news-seen"), []);
+  q.pm({ type: "ui-mode", mode: "chat" }); await wait();
+  truthy("shown when the chat opens", q.card());
   q.close();
 }
 
@@ -2245,7 +2294,7 @@ async function tabsOldBridge() {
 
 (async () => {
   for (const t of [loadAndModes, sending, photos, quotes, selection, actionsAndQuestions, busyStreamStop, errorStates, scrolling, settingsScroll,
-                   statusIcon, settings, language, updateBar, updateCard, rerunCard, slashCommands, safety,
+                   statusIcon, settings, language, updateBar, updateCard, rerunCard, updatedCard, slashCommands, safety,
                    composeKeys, markdown, streaming, typingState, photoRemoval, quoteEdges, actionEdges, pickSteps, questionEdges, historyLoads, emptyStates, toasts,
                    helloAndIdentity, relay, iconPriority, updateButton, reconnects, staleCloseAfterVisible, modes, settingsEdges, slashAria,
                    agentSettings, noAgent, noAgentWelcome, agentTexts, codexSlash,

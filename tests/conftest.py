@@ -22,6 +22,10 @@ def clean_state(monkeypatch):
     monkeypatch.delenv("FIGMOSHA_RESTARTED", raising=False)
     monkeypatch.delenv("FIGMOSHA_UPDATED_TO", raising=False)
 
+    async def no_news(version):     # never ask GitHub from a test
+        return None
+    monkeypatch.setattr(bridge, "fetch_news", no_news)
+
     def reset():
         for registry in (bridge.PENDING, bridge.PLUGINS, bridge.LOCKS, bridge.ABANDONED,
                          bridge.QUEUE):

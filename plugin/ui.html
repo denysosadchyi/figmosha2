@@ -764,8 +764,9 @@ const I18N = {
     steps: "Що далі? Можна кілька", step: "Що далі?", choice: "Вибери один варіант", stepNow: "Зробити зараз",
     pick: "Позначити: {x}", doSel: "Зробити вибране", doSelN: "Зробити вибране ({n})", doMany: "Зроби по черзі:",
     rerunTitle: "Плагін оновився", rerunSub: "Зараз стара версія", rerunGo: "Перезапустити",
-    updTitle: "Нова версія {v}", updYours: "У тебе {c}",
-    updGo: "Що нового", skip: "Пропустити", quote: "Цитувати",
+    newTitle: "Вийшла версія {v}", doneTitle: "Оновлено до {v}", doneGo: "Докладніше", close: "Закрити",
+    updYours: "У тебе {c}",
+    updGo: "Як оновити", skip: "Пропустити", quote: "Цитувати",
     empty: "Напиши, що зробити в цьому файлі. Claude Code працює саме з ним і бачить усе, що бачиш ти.",
     stopping: "Зупиняюсь", writing: "Пишу відповідь", thinking: "Думаю", sec: "{n} с", min: "{n} хв",
     unphoto: "Прибрати фото", locale: "uk-UA",
@@ -799,8 +800,9 @@ const I18N = {
     steps: "What next? Pick any", step: "What next?", choice: "Pick one option", stepNow: "Do it now",
     pick: "Select: {x}", doSel: "Do selected", doSelN: "Do selected ({n})", doMany: "Do these one by one:",
     rerunTitle: "The plugin is updated", rerunSub: "This is the old one", rerunGo: "Restart",
-    updTitle: "New version {v}", updYours: "You have {c}",
-    updGo: "Release notes", skip: "Skip", quote: "Quote",
+    newTitle: "Version {v} is out", doneTitle: "Updated to {v}", doneGo: "Read more", close: "Close",
+    updYours: "You have {c}",
+    updGo: "How to update", skip: "Skip", quote: "Quote",
     empty: "Tell Claude what to do in this file. Claude Code works with this file and sees all that you see.",
     stopping: "Stopping", writing: "Writing the reply", thinking: "Thinking", sec: "{n} s", min: "{n} min",
     unphoto: "Remove the photo", locale: "en-GB",
@@ -895,6 +897,13 @@ let outdatedTo = "";
 let update = null;
 // Versions the user skipped in the chat card, from clientStorage via code.js.
 let skips = { update: null, rerun: null };
+// The release behind `outdated`: {version, news}. An old bridge does not name it.
+let outdatedRelease = null;
+// The release that runs now, {version, url, news}, and the last one this user has
+// seen the banner of (code.js keeps it): undefined until told, null = none yet.
+let release = null, seenNews;
+// Set while the "updated" banner is on: it stays until closed, though it counts as seen.
+let updated = null;
 let statusText = I18N.uk.connecting;
 
 function render() {
@@ -980,6 +989,7 @@ function connect() {
     // A new bridge may have different code on disk; it re-sends `outdated` at
     // hello time if this build is still behind.
     outdated = false;
+    outdatedRelease = null;
     update = null;
     renderChat();
     setStatus(identity.name || t("connected"), "ok");
@@ -1012,15 +1022,19 @@ function connect() {
     } else if (msg.type === "update") {
       // A newer release (vX.Y.Z tag) than the bridge's VERSION; url = its release page.
       // latest null: the bridge withdrew the offer.
-      update = msg.latest ? { latest: msg.latest, current: msg.current, url: msg.url } : null;
+      update = msg.latest ? { latest: msg.latest, current: msg.current, url: msg.url, news: msg.news } : null;
       render();
       renderChat();
     } else if (msg.type === "outdated") {
       outdated = true;
       outdatedTo = String(msg.expected || "");
+      outdatedRelease = msg.version ? { version: String(msg.version), news: msg.news } : null;
       log(`[outdated] running ${msg.running}, bridge has ${msg.expected}`);
       render();
       renderChat();
+    } else if (msg.type === "release") {
+      release = msg.version ? { version: String(msg.version), url: msg.url, news: msg.news } : null;
+      checkUpdated();
     } else if (msg.type === "chat") {
       if (msg.doc === identity.docSig) chatEvent(msg.event, msg.tab);
     } else if (msg.type === "peers") {
@@ -1046,9 +1060,8 @@ function connect() {
   };
 }
 
-function openUpdate() {
-  if (update) parent.postMessage({ pluginMessage: { type: "open-url", url: update.url } }, "*");
-}
+function openUrl(url) { parent.postMessage({ pluginMessage: { type: "open-url", url } }, "*"); }
+function openUpdate() { if (update) openUrl(update.url); }
 updateEl.onclick = openUpdate;
 
 window.onmessage = (e) => {
@@ -1069,6 +1082,7 @@ window.onmessage = (e) => {
   if (m.type === "welcome") { showWelcome(m.show === true); return; }  // first run in this file
   if (m.type === "selection") { setSelection(m); return; }  // not for the bridge: it goes with a message
   if (m.type === "notice-skips") { skips = { update: m.update || null, rerun: m.rerun || null }; render(); renderChat(); return; }
+  if (m.type === "news-seen") { seenNews = m.version || null; checkUpdated(); return; }
   if (m.type === "result" || m.type === "error") {
     if (m.type === "error") flashError();
     execFinished(m.id);
@@ -1570,21 +1584,48 @@ function qsHtml(m, ans) {
 // The notice banner between the messages and the compose box. Re-run beats Update, as in the bar.
 const REFRESH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3.68 13V11.33C3.68 6.73 7.44 3 12.08 3C15.12 3 17.78 4.6 19.25 7M2 11.33L3.68 13L5.36 11.33"/><path d="M20.31 11V12.67C20.31 17.27 16.54 21 11.88 21C8.83 21 6.16 19.4 4.68 17M22 12.67L20.31 11L18.63 12.67"/></g></svg>';
 const RESTART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.36 8.05L17.66 7.34C14.53 4.22 9.47 4.22 6.34 7.34C3.22 10.47 3.22 15.53 6.34 18.66C9.47 21.78 14.53 21.78 17.66 18.66C19.47 16.84 20.23 14.37 19.94 12M18.36 3.81V8.05H14.12"/></svg>';
+const HOW_URL = "https://github.com/denysosadchyi/figmosha2/blob/master/README.md#how-to-update";
+function newer(a, b) {
+  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+// Is the release that runs now news to this user? Needs both the bridge and code.js.
+function checkUpdated() {
+  if (!release || seenNews === undefined) return;
+  if (seenNews === "new") markSeen(release.version);  // first run: nothing was updated
+  else if (seenNews === null || newer(release.version, seenNews)) updated = release;
+  renderChat();
+}
+function markSeen(version) {
+  if (seenNews === version) return;
+  seenNews = version;
+  parent.postMessage({ pluginMessage: { type: "news-seen", version } }, "*");
+}
+const newsText = (n) => (n && typeof n === "object" && C.esc(String(n[uiLang] || n.uk || n.en || ""))) || "";
 function noticeKind() {
   if (outdated && outdatedTo !== skips.rerun) return "rerun";
   if (update && update.latest && update.latest !== skips.update) return "update";
+  if (updated) return "updated";
   return null;
 }
+const NEWS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2L11 14.7L15.7 9.6"/></g></svg>';
 function noticeHtml() {
   const kind = noticeKind();
   if (!kind) return "";
+  // A re-run without a new release (a developer's edit) keeps the plain text.
+  const r = outdatedRelease && outdatedRelease.version !== seenNews ? outdatedRelease : null;
   const [icon, title, sub, go] = kind === "rerun"
-    ? [RESTART_SVG, t("rerunTitle"), t("rerunSub"), t("rerunGo")]
-    : [REFRESH_SVG, t("updTitle", { v: C.esc(update.latest) }),
-       update.current ? t("updYours", { c: C.esc(update.current) }) : "", t("updGo")];
+    ? [RESTART_SVG, r ? t("newTitle", { v: C.esc(r.version) }) : t("rerunTitle"),
+       (r && newsText(r.news)) || t("rerunSub"), t("rerunGo")]
+    : kind === "updated"
+    ? [NEWS_SVG, t("doneTitle", { v: C.esc(updated.version) }), newsText(updated.news), t("doneGo")]
+    : [REFRESH_SVG, t("newTitle", { v: C.esc(update.latest) }),
+       newsText(update.news) || (update.current ? t("updYours", { c: C.esc(update.current) }) : ""), t("updGo")];
+  const x = t(kind === "updated" ? "close" : "skip");
   return `<div class="notice" data-kind="${kind}"><span class="nicon">${icon}</span><div class="ntext"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`
     + `<button type="button" class="nbtn primary" data-n="go">${go}</button>`
-    + `<button type="button" class="nskip" data-n="skip" aria-label="${t("skip")}" title="${t("skip")}">${XS}</button></div>`;
+    + `<button type="button" class="nskip" data-n="skip" aria-label="${x}" title="${x}">${XS}</button></div>`;
 }
 
 const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M13 6l6 6l-6 6"/></svg>';
@@ -1681,6 +1722,7 @@ function renderChat() {
   // Before the scroll: the banner makes the list shorter.
   const note = $c("cNotice"), nhtml = noticeHtml();
   if (note._html !== nhtml) { note.innerHTML = nhtml; note._html = nhtml; }
+  if (uiMode === "chat" && updated && noticeKind() === "updated") markSeen(updated.version);
   if (box._html !== html) {
     const act = document.activeElement, ak = act && act.closest && act.closest(".qf") ? act.closest(".qf").dataset.k : null;
     box.innerHTML = html; box._html = html;
@@ -1811,9 +1853,15 @@ $c("cNotice").addEventListener("click", (e) => {
   const nb = e.target.closest(".notice [data-n]");
   if (!nb) return;
   const kind = nb.closest(".notice").dataset.kind;
+  if (kind === "updated") {
+    if (nb.dataset.n === "go") openUrl(updated.url);
+    updated = null;
+    renderChat();
+    return;
+  }
   if (nb.dataset.n === "go") {
     if (kind === "rerun") parent.postMessage({ pluginMessage: { type: "rerun" } }, "*");
-    else openUpdate();
+    else openUrl(HOW_URL);
     return;
   }
   const version = kind === "rerun" ? outdatedTo : update.latest;

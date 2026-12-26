@@ -193,6 +193,28 @@ async function settingsTests() {
 }
 
 // Update notices in code.js: skipped versions, links, re-run.
+async function newsSeenTests() {
+  const KEY = "figmosha-news-seen";
+  const seen = (p) => p.calls.posted.filter((m) => m.type === "news-seen").pop();
+  let p = loadPlugin({ store: { [KEY]: "2.4.0" } });
+  await tick();
+  check("tells the UI the last seen release", seen(p), { type: "news-seen", version: "2.4.0" });
+  await p.figma.ui.onmessage({ type: "news-seen", version: "2.5.0" });
+  await p.figma.ui.onmessage({ type: "news-seen", version: { x: 1 } });
+  check("a seen release is stored, junk is not", p.store[KEY], "2.5.0");
+  await p.figma.ui.onmessage({ type: "need-identity" });
+  check("and told again on a reconnect", seen(p), { type: "news-seen", version: "2.5.0" });
+  p = loadPlugin();
+  await tick();
+  check("onboarded by an older plugin: nothing seen", seen(p), { type: "news-seen", version: null });
+  p = loadPlugin({ store: { "figmosha-onboarded": 0 } });
+  await tick();
+  check("a first run is marked, also for the next run", [seen(p).version, p.store[KEY]], ["new", "new"]);
+  p = loadPlugin({ storageOff: true });
+  await tick();
+  check("storage off: like a first run, so the banner does not repeat", seen(p).version, "new");
+}
+
 async function noticeTests() {
   const KEY = "figmosha-notice-skip";
   let p = loadPlugin({ store: { [KEY]: { update: "2.4.0", rerun: "2026-11-21.7" } } });
@@ -637,7 +659,7 @@ function slashTests() {
 }
 
 (async () => {
-  for (const [name, fn] of [["window mode", modeTests], ["settings", settingsTests], ["notice", noticeTests],
+  for (const [name, fn] of [["window mode", modeTests], ["settings", settingsTests], ["notice", noticeTests], ["news seen", newsSeenTests],
                             ["identity", identityTests], ["window", windowTests], ["settings edges", settingsEdgeTests],
                             ["notice edges", noticeEdgeTests], ["messages", miscMessageTests], ["exec", execTests],
                             ["ChatCore", coreTests], ["slash commands", slashTests]]) {

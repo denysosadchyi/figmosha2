@@ -25,6 +25,7 @@ STORAGE_KEYS = {
     "WELCOME_KEY": "figmosha-welcome",
     "ONBOARD_KEY": "figmosha-onboarded",
     "SKIP_KEY": "figmosha-notice-skip",
+    "SEEN_KEY": "figmosha-news-seen",
 }
 
 
