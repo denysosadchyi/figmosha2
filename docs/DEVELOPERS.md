@@ -496,6 +496,7 @@ new Function("figma", "print", "h", `return (async () => { <YOUR CODE> })();`)(f
 | `await h.withFonts(root, asyncFn)` | Auto-loads every unique font in the subtree, then runs your callback |
 | `await h.setText(node, text)` | Sets `node.characters` with auto font load (single-font nodes only) |
 | `h.cloneNext(node, {direction, gap, name})` | Clone + place adjacent (`right`/`left`/`up`/`down`) |
+| `h.addVariant(source, {State: "Disabled"})` | New variant in a component set, copied from `source` with all its property links |
 | `await h.variant(instance, props)` | Wrapper around `instance.setProperties(...)` |
 | `await h.variantsOf(instance)` | `{current, groups, all}` of the component set |
 | `h.sel()` | Currently selected nodes as `{id,name,type,w,h}` |

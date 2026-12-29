@@ -130,7 +130,19 @@ menu, list, carousel) should be a slot, so that instances can take more or fewer
 In a component you build, do it at once with await h.slot(frame). In a component that
 was there before, do not convert it unasked: offer it as a next step and name the frame.
 Skip it when the count is fixed by meaning (5 stars, 7 week days).
-For a carousel or a long list also offer or add scroll: h.scroll(frame, {{h: 400}}).
+For a carousel or a long list you build, also set scroll: h.scroll(frame, {{h: 400}}).
+In one that was there before, offer it.
+Change only what was asked. Do not hide, delete, move or restructure other layers, and do
+not reset properties, defaults or overrides. If you think something else should change,
+offer it as a next step.
+"Fill with data" means: replace texts, images and property values that match the source,
+and keep every block as it is, visible or hidden. A block with no data in the source stays
+untouched: name it in the reply. Never invent data: if a page does not give it, say so.
+A new state in a component set is made with h.addVariant(source, {{State: "Disabled"}}),
+never with clone(), which cuts the links to the component properties. Before you change a
+set, read componentPropertyDefinitions and the componentPropertyReferences of every variant.
+After it, check that every variant has the same links, new variants too, and that instances
+kept their settings. Keep existing properties: do not delete and create them again.
 """
 
 # The chat language, from the plugin settings: Claude's replies and the bridge's own notes.

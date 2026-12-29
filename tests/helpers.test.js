@@ -164,6 +164,64 @@ const rejects = async (fn, re) => { try { await fn(); return false; } catch (e) 
   check("a failed slot leaves no property behind",
         [await rejects(() => h.slot(grid), /no/), Object.keys(broken.componentPropertyDefinitions).length], [true, 0]);
 
+  // fonts: a second load of the same font can hang for a minute in a background window
+  let loads = 0;
+  const inter = { family: "Inter", style: "Medium" };
+  figma.loadFontAsync = async () => { loads++; if (loads === 1) throw new Error("offline"); };
+  const texts = [1, 2, 3].map(() => ({ type: "TEXT", name: "t", fontName: Object.assign({}, inter) }));
+  check("a failed font load is reported", await rejects(() => h.setText(texts[0], "x"), /offline/), true);
+  for (const t of texts) await h.setText(t, "hi");
+  await h.withFonts({ findAll: () => texts }, async () => {});
+  check("it is tried again, then each font is loaded once", [loads, texts.map((t) => t.characters)], [2, ["hi", "hi", "hi"]]);
+
+  // variants: Figma's clone() drops every componentPropertyReferences, so the stub does too
+  function layer(type, name, refs, children, extra) {
+    const n = Object.assign({ type, name, componentPropertyReferences: refs || {}, children: children || [], x: 0, y: 0, width: 100, height: 40 }, extra);
+    n.children.forEach((c) => { c.parent = n; });
+    n.clone = () => layer(type, n.name, {}, n.children.map((c) => c.clone()), { x: n.x, y: n.y });
+    n.appendChild = (c) => {
+      if (c.parent && c.parent.children) c.parent.children = c.parent.children.filter((k) => k !== c);
+      c.parent = n; n.children.push(c);
+    };
+    n.insertChild = (at, c) => { n.appendChild(c); n.children.splice(at, 0, n.children.pop()); };
+    n.resizeWithoutConstraints = (w, hh) => { n.width = w; n.height = hh; };
+    if (type === "COMPONENT") {
+      Object.defineProperty(n, "variantProperties", {
+        get: () => Object.fromEntries(n.name.split(", ").map((p) => p.split("="))),
+      });
+    }
+    return n;
+  }
+  const button = (name, x, y) => layer("COMPONENT", name, {}, [
+    layer("FRAME", "row", {}, [layer("INSTANCE", "icon", { visible: "icon#1", mainComponent: "swap#2" }, [layer("TEXT", "inner", { characters: "foreign#9" })])]),
+    layer("TEXT", "label", { characters: "content#3" }),
+  ], { x, y });
+  const buttons = (...at) => layer("COMPONENT_SET", "button", {}, at.map((a) => button(...a)), { id: "set", width: 260, height: 80 });
+
+  const setA = buttons(["Size=M, State=Default", 20, 20], ["Size=M, State=Hover", 140, 20]);
+  const v = h.addVariant(setA.children[1], { State: "Disabled" });
+  check("a new variant is named after its source and stands beside it", [v.name, setA.children.indexOf(v)], ["Size=M, State=Disabled", 2]);
+  check("a new variant keeps its property links",
+        [v.children[1], v.children[0].children[0]].map((n) => n.componentPropertyReferences),
+        [{ characters: "content#3" }, { visible: "icon#1", mainComponent: "swap#2" }]);
+  check("layers inside an instance are left alone",
+        v.children[0].children[0].children[0].componentPropertyReferences, {});
+  const clear = (s) => s.children.every((a, i) => s.children.every((b, j) => i >= j
+    || a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y));
+  const inside = (s) => s.children.every((c) => c.x + c.width <= s.width && c.y + c.height <= s.height);
+  check("it continues the row and the set grows", [v.y, clear(setA), inside(setA)], [20, true, true]);
+
+  const setB = buttons(["State=Default", 20, 20], ["State=Hover", 20, 80]);
+  const under = h.addVariant(setB.children[0], { State: "Disabled" });
+  check("in a column it goes below", [under.x, clear(setB), inside(setB)], [20, true, true]);
+
+  check("addVariant refuses a duplicate", await rejects(async () => h.addVariant(setB.children[0], { State: "Hover" }), /already/), true);
+  check("addVariant refuses an unknown property", await rejects(async () => h.addVariant(setB.children[0], { Stat: "X" }), /State/), true);
+  check("a refused variant leaves the set as it was", setB.children.length, 3);
+
+  const near = h.cloneNext(setA.children[0], { gap: 300 });
+  check("cloneNext keeps the links in a set", near.children[1].componentPropertyReferences, { characters: "content#3" });
+
   console.log(failed ? `\n${failed} FAILED` : "\nall helper checks passed");
   process.exit(failed ? 1 : 0);
 })();

@@ -7,7 +7,7 @@ figma.showUI(__html__, { width: 220, height: 28, title: "Figmosha", themeColors:
 // disk and asks for a re-Run when they differ, because a running plugin keeps
 // the code it started with. Bump it on every change to plugin/ —
 // python3 tools/bump_plugin.py does it (or the tools/pre-commit hook).
-const PLUGIN_VERSION = "2026-12-26.2";
+const PLUGIN_VERSION = "2026-12-29.1";
 
 // Tell the UI which file we're in, so it can register this connection with the
 // bridge by name (figma.root.name). The bridge routes --target by that name.
@@ -472,6 +472,40 @@ function copyPaints(node, prop, who) {
   return JSON.parse(JSON.stringify(paints));
 }
 
+// A loaded font stays loaded until the plugin closes, so ask Figma for it once. While Figma
+// is in the background, a repeated loadFontAsync can wait for a throttled timer: 20 to 60 s
+// for a font that is already there, enough to time out a script that sets a few texts.
+const FONTS = new Map();   // font name as JSON -> promise of its load
+function loadFont(font) {
+  const key = JSON.stringify(font);
+  if (!FONTS.has(key)) {
+    const p = figma.loadFontAsync(font);
+    FONTS.set(key, p);
+    p.catch(() => FONTS.delete(key));   // a failed load can be tried again
+  }
+  return FONTS.get(key);
+}
+
+// clone() silently drops componentPropertyReferences: the copy still looks right, but its
+// text, icon visibility, swaps and slots no longer follow the component's properties. Copy
+// them from the original, layer by layer. Only inside the same component or set: elsewhere
+// these properties do not exist. Layers inside an instance belong to another component.
+function keepRefs(from, to) {
+  const owner = (n) => {
+    while (n && n.type !== "COMPONENT" && n.type !== "INSTANCE") n = n.parent;
+    return n && n.parent && n.parent.type === "COMPONENT_SET" ? n.parent : n;
+  };
+  const a = owner(from), b = owner(to);
+  if (!a || a.type === "INSTANCE" || a !== b && a.id !== b.id) return;
+  const walk = (x, y) => {
+    const refs = x.componentPropertyReferences;
+    if (refs && Object.keys(refs).length) y.componentPropertyReferences = Object.assign({}, refs);
+    if (x.type === "INSTANCE" || !x.children) return;
+    x.children.forEach((child, n) => { if (y.children[n]) walk(child, y.children[n]); });
+  };
+  walk(from, to);
+}
+
 const HELPERS = {
   // Bind fill paint at index to a variable (id or instance)
   async bF(node, idx, varOrId) {
@@ -565,7 +599,7 @@ const HELPERS = {
         " — editing them will fail unless you load each range manually"
       );
     }
-    await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
+    await Promise.all(fonts.map(loadFont));
     return await asyncFn();
   },
 
@@ -574,7 +608,7 @@ const HELPERS = {
     if (typeof node.fontName === "symbol") {
       throw new Error("h.setText: text '" + node.name + "' has mixed fonts; load each range manually");
     }
-    await figma.loadFontAsync(node.fontName);
+    await loadFont(node.fontName);
     node.characters = text;
   },
 
@@ -585,11 +619,55 @@ const HELPERS = {
     const gap = opts.gap == null ? 100 : opts.gap;
     const c = node.clone();
     node.parent.appendChild(c);
+    keepRefs(node, c);
     if (direction === "right") { c.x = node.x + node.width + gap; c.y = node.y; }
     else if (direction === "left")  { c.x = node.x - node.width - gap; c.y = node.y; }
     else if (direction === "down")  { c.x = node.x; c.y = node.y + node.height + gap; }
     else if (direction === "up")    { c.x = node.x; c.y = node.y - node.height - gap; }
     if (opts.name) c.name = opts.name;
+    return c;
+  },
+
+  // Add a variant to a component set: a copy of `source` (one of its variants) with
+  // some values changed, e.g. h.addVariant(hover, { State: "Disabled" }). The copy
+  // keeps every link to the component properties (text, visibility, swap, slot), which
+  // a plain clone() loses. It lands next to its row or column, and the set grows to fit.
+  addVariant(source, props) {
+    const set = source && source.parent;
+    if (!set || source.type !== "COMPONENT" || set.type !== "COMPONENT_SET") {
+      throw new Error("h.addVariant: expected a variant (a component inside a component set)");
+    }
+    const was = source.variantProperties || {};
+    for (const k of Object.keys(props || {})) {
+      if (!(k in was)) {
+        throw new Error("h.addVariant: the set has no variant property \"" + k + "\", it has: " + Object.keys(was).join(", "));
+      }
+    }
+    const now = Object.assign({}, was, props);
+    const same = (v) => Object.keys(now).every((k) => (v.variantProperties || {})[k] === now[k]);
+    const name = Object.keys(now).map((k) => k + "=" + now[k]).join(", ");
+    if (set.children.some(same)) throw new Error("h.addVariant: the set already has \"" + name + "\"");
+
+    const old = set.children.slice();
+    const c = source.clone();
+    c.name = name;
+    set.insertChild(old.indexOf(source) + 1, c);   // beside its source in an auto-layout set
+    keepRefs(source, c);
+
+    if (!set.layoutMode || set.layoutMode === "NONE") {
+      const row = old.filter((v) => v.y < source.y + source.height && v.y + v.height > source.y);
+      const col = old.filter((v) => v.x < source.x + source.width && v.x + v.width > source.x);
+      const down = row.length === 1 && col.length > 1;
+      const line = (down ? col : row).sort((a, b) => down ? a.y - b.y : a.x - b.x);
+      const last = line[line.length - 1], prev = line[line.length - 2];
+      const gap = !prev ? 20 : Math.max(0, down ? last.y - prev.y - prev.height : last.x - prev.x - prev.width);
+      c.x = down ? source.x : last.x + last.width + gap;
+      c.y = down ? last.y + last.height + gap : source.y;
+      const right = Math.max(...old.map((v) => v.x + v.width)), bottom = Math.max(...old.map((v) => v.y + v.height));
+      set.resizeWithoutConstraints(
+        Math.max(set.width, c.x + c.width + Math.max(0, set.width - right)),
+        Math.max(set.height, c.y + c.height + Math.max(0, set.height - bottom)));
+    }
     return c;
   },
 

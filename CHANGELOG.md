@@ -10,6 +10,30 @@ code it started with, so new helpers won't exist until you do. If
 
 ## [Unreleased]
 
+## [2.13.0] — 2026-12-29
+
+### Added
+
+- **`h.addVariant(source, {State: "Disabled"})`** adds a variant to a component set as a copy
+  of another one. The copy keeps its links to the component properties, lands next to its
+  row or column, and the set grows to fit.
+
+### Fixed
+
+- **A new button state no longer loses its settings.** Figma's `clone()` drops the links
+  between layers and component properties. The new state looked right, but its text, icon
+  visibility and swaps ignored the settings, so an instance that switched to it was reset.
+  `h.cloneNext` now keeps these links too.
+- **Scripts no longer hang on fonts while Figma is in the background.** Setting several texts
+  could wait up to a minute for a font that was already loaded, time out and lock the file.
+  `h.setText` and `h.withFonts` now load each font once.
+
+### Changed
+
+- **The agent changes only what was asked.** When it fills a frame with data, it replaces
+  texts, images and property values. It does not hide or remove blocks, and it names the
+  ones the source had no data for.
+
 ## [2.12.0] — 2026-12-26
 
 ### Changed

@@ -92,7 +92,9 @@ python figmosha.py exec --file build.js -T "Component Library" --queue-timeout 3
   a 50k-item result costs ~250 ms, a 5 MB one about the same.
 - **Don't pause with `setTimeout` in scripts.** Figma throttles timers in background tabs:
   `setTimeout(30)` takes ~30ms in the visible tab and up to ~1s in a background one, and every
-  agent queued behind you pays for it. Figma API calls stay fast in the background.
+  agent queued behind you pays for it. Most Figma API calls stay fast in the background, but
+  **`loadFontAsync` does not**: repeated calls, even for a loaded font, can wait up to a minute
+  each. Use `h.setText` / `h.withFonts`, which load a font once, not `loadFontAsync` in a loop.
 
 Why the lock is needed: each file's plugin sandbox is a single-threaded async message handler over one
 shared document and one shared undo stack. Without it, two scripts yield to each other at **every
@@ -161,6 +163,7 @@ The plugin runtime exposes a small helper namespace. Use these to keep scripts s
 | `await h.withFonts(root, asyncFn)` | Loads every unique font in subtree, then runs `asyncFn` |
 | `await h.setText(node, text)` | Set TEXT node chars with auto font load |
 | `h.cloneNext(node, {direction, gap, name})` | Clone + place adjacent (`right`/`left`/`up`/`down`) |
+| `h.addVariant(source, {State: "Disabled"})` | New variant in a component set, copied from the variant `source` with all its property links |
 | `await h.variant(instance, props)` | Wrapper around `instance.setProperties(...)` |
 | `await h.variantsOf(instance)` | `{ current, groups, all }` for the component set |
 | `h.sel()` | Currently selected nodes as `{id,name,type,w,h}` |
@@ -283,6 +286,33 @@ const f = h.frame(parent, {
   fill: "#ffffff", radius: 8, name: "Card",
 })
 ```
+
+### New variants and component properties
+
+`clone()` **drops `componentPropertyReferences`** on every layer, also inside the same set.
+The copy looks right, but its text, icon visibility, swaps and slots ignore the component's
+properties, so an instance that switches to it loses its settings. Do not build a variant
+from `clone()`:
+
+```js
+const v = h.addVariant(hover, { State: "Disabled" })   // keeps the links, places it, grows the set
+v.opacity = 0.4
+```
+
+- `h.cloneNext` keeps the links too. After any other `clone()` inside a component, copy
+  `componentPropertyReferences` from the original, layer by layer.
+- Add a new state for every value of the other variant properties (each size, each type).
+- A property added to a set does nothing until each variant's layer refers to it:
+  `layer.componentPropertyReferences = { ...layer.componentPropertyReferences, characters: id }`.
+  Spread the old value: a plain assignment erases the links that were there.
+- When done, read `componentPropertyReferences` in **every** variant and compare them.
+
+### Change only what was asked
+
+- Do not hide, delete, move or restructure layers that the request does not mention. Offer it instead.
+- "Fill with data" changes texts, images and property values. Every block stays, visible or
+  hidden. If the source has no data for a block, leave the block alone and say so.
+- Never delete a component property to create it again: instances lose their overrides.
 
 ### Slots for repeating items
 

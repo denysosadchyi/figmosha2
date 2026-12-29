@@ -26,6 +26,7 @@ Helpers available inside exec'd code (as `h.*`):
     h.dumpTree(node, {maxDepth, showSize, showText, showLayout})
     h.withFonts(root, asyncFn)  h.setText(node, text)
     h.cloneNext(node, {direction, gap, name})
+    h.addVariant(source, {State: "Disabled"})
     h.variant(instance, props)  h.variantsOf(instance)
     h.sel()                     h.resolve(idOrAlias)
     h.hex("#1a2b3c")            h.solid("#1a2b3c", opacity?)
